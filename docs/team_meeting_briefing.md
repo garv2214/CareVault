@@ -168,6 +168,20 @@ Our paper doesn't stop at access — we **fuse AI risk stratification into the p
 
 # 🛡️ Anticipated Questions (be ready!)
 
+**Q: "What is CareVault?" (the 5-point answer)**
+> 1. **Patient-Owned Digital Health Vault** — a decentralized platform where patients
+>    store and control all their medical records in one place, instead of records being
+>    scattered across hospitals.
+> 2. **Blockchain-Secured Integrity** — every record's SHA-256 fingerprint is anchored
+>    on-chain via a Solidity smart contract, so any tampering is instantly detectable.
+> 3. **Decentralized Storage (IPFS)** — actual medical files live on distributed IPFS
+>    storage, eliminating single points of failure and keeping sensitive data off-chain.
+> 4. **Emergency "Break-Glass" Access** — patients pre-authorize responders who get
+>    instant, fully-logged access to records during emergencies, when the patient
+>    can't consent.
+> 5. **AI-Driven Early Warning** — an AI layer (EmergencyPredictor, RiskModel) analyzes
+>    vitals to predict emergencies before they happen — reactive to predictive care.
+
 **Q: "What if the patient never pre-authorized anyone?"**
 > Honest answer: current design requires pre-authorization. Future work =
 > hospital-consortium fallback (e.g., 2-of-3 guardian approval). We state this
