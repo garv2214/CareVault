@@ -57,7 +57,16 @@ export const api = {
   getAllRecords: (patientId) => request(`/health${patientId ? `?patientId=${patientId}` : ""}`),
   addRecord: (patientId, recordData) => request("/health", { method: "POST", body: JSON.stringify({ patientId, recordData }) }),
   getEmergencySummary: (patientId) => request(`/health/emergency/${patientId}`),
-  triggerEmergency: (data) => request("/health/emergency/trigger", { method: "POST", body: JSON.stringify(data) }),
+  triggerEmergency: async (data) => {
+    const startedAt = Date.now();
+    const payload = { ...data, client_timestamp: new Date(startedAt).toISOString() };
+    const response = await request("/health/emergency/trigger", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    // Client-measured round-trip latency for emergency-access experiments (E1)
+    return { ...response, client_latency_ms: Date.now() - startedAt };
+  },
   addEmergencyContact: (data) => request("/health/emergency-contacts", { method: "POST", body: JSON.stringify(data) }),
   getEmergencyContacts: (patientId) => request(`/health/emergency-contacts/${patientId}`),
   grantAccess: (data) => request("/health/grant-access", { method: "POST", body: JSON.stringify(data) }),

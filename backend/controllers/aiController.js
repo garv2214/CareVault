@@ -3,15 +3,17 @@ const axios = require("axios");
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://localhost:8000";
 
 exports.getPrediction = async (req, res) => {
+  const startedAt = Date.now();
   try {
     const vitals = req.body;
     const response = await axios.post(`${AI_SERVICE_URL}/predict`, vitals, { timeout: 10000 });
-    return res.json({ success: true, prediction: response.data });
+    // decision_latency_ms supports AI-triage evaluation experiments (E5)
+    return res.json({ success: true, prediction: response.data, decision_latency_ms: Date.now() - startedAt });
   } catch (err) {
     console.error("AI prediction error:", err.message);
     // Fallback rule-based prediction when AI service is down
     const fallback = computeFallbackPrediction(req.body);
-    return res.json({ success: true, prediction: fallback, source: "fallback" });
+    return res.json({ success: true, prediction: fallback, source: "fallback", decision_latency_ms: Date.now() - startedAt });
   }
 };
 

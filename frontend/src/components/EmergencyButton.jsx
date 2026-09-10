@@ -11,7 +11,8 @@ export default function EmergencyButton({ user, onEmergency }) {
       setTimeout(() => setConfirming(false), 3000);
       return;
     }
-    onEmergency();
+    // Timestamp captured at confirmation for emergency-latency experiments (E1)
+    onEmergency({ triggered_at: new Date().toISOString() });
     setConfirming(false);
   }
 
