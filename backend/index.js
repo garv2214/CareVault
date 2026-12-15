@@ -16,6 +16,10 @@ const contentRoutes = require("./routes/contentRoutes");
 
 const app = express();
 
+// Trust the first reverse proxy (Railway/Render/Heroku) so req.ip is the real client IP.
+// Without this, every user shares the proxy's IP and the rate limiter blocks everyone at once.
+app.set("trust proxy", 1);
+
 // Security headers middleware
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -82,7 +86,7 @@ app.use((err, req, res, next) => {
   });
 });
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001;
 
 let server = null;
 

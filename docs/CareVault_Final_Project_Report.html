@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>Care-Vault — Final Major Project Report</title>
+<style>
+  @page {
+    size: A4;
+    margin: 20mm 18mm 20mm 20mm;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.52;
+    color: #111827;
+    margin: 0;
+    padding: 0;
+  }
+  p { margin: 0 0 9px 0; text-align: justify; }
+  ul, ol { margin: 4px 0 11px 22px; padding: 0; }
+  li { margin-bottom: 5px; text-align: justify; }
+  code {
+    font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 9.2pt;
+    color: #0f766e;
+    background: #f1f5f9;
+    padding: 1px 4px;
+    border-radius: 3px;
+  }
+  .page-break { page-break-before: always; break-before: page; }
+
+  /* Cover Page */
+  .cover-page {
+    text-align: center;
+    padding-top: 10px;
+  }
+  .cover-small { font-size: 12.5pt; font-weight: 700; margin: 3px 0; }
+  .cover-title-sm { font-size: 15pt; font-weight: 800; margin: 3px 0; }
+  .cover-project-name { font-size: 24pt; font-weight: 900; color: #7a1c1c; margin: 10px 0 4px 0; letter-spacing: 0.5px; }
+  .cover-project-sub { font-size: 11pt; font-weight: 600; color: #334155; max-width: 82%; margin: 0 auto 10px auto; }
+  .cover-students { font-size: 12.5pt; font-weight: 700; line-height: 1.65; margin: 8px 0 14px 0; }
+  .cover-super { font-size: 12.5pt; line-height: 1.5; margin-bottom: 18px; }
+  .emblem-badge {
+    width: 78px; height: 78px; border-radius: 50%;
+    margin: 14px auto; display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: 13pt; letter-spacing: 1px;
+  }
+  .gcet-badge { border: 4px solid #7a1c1c; color: #7a1c1c; background: #fef2f2; }
+  .aktu-badge { border: 4px solid #1e293b; color: #1e293b; background: #f8fafc; }
+  .cover-dept { font-size: 13.5pt; font-weight: 800; margin: 10px 0; }
+  .cover-college { font-size: 13pt; font-weight: 700; line-height: 1.55; margin-bottom: 10px; }
+  .cover-univ { font-size: 13pt; font-weight: 800; line-height: 1.55; margin-top: 10px; }
+
+  /* Certificate & Ack */
+  .college-header {
+    border-bottom: 2px solid #7a1c1c;
+    padding-bottom: 10px;
+    margin-bottom: 28px;
+    text-align: center;
+  }
+  .college-header-title { font-size: 13.5pt; font-weight: 800; color: #111827; }
+  .college-header-sub { font-size: 10pt; font-weight: 700; color: #374151; margin-top: 3px; }
+  .center-heading { text-align: center; font-size: 16pt; font-weight: 800; margin: 18px 0 22px 0; letter-spacing: 0.6px; }
+  .cert-para, .ack-para { font-family: Georgia, "Times New Roman", serif; font-size: 11.5pt; line-height: 1.85; margin-bottom: 16px; }
+  .sig-row { display: flex; justify-content: space-between; margin-top: 90px; font-family: Georgia, serif; font-size: 11.5pt; line-height: 1.6; }
+
+  /* Headings */
+  .chapter-heading { color: #7a1c1c; font-size: 17.5pt; font-weight: 800; margin: 4px 0 6px 0; }
+  .chapter-rule { border: none; border-top: 1.5px solid #9ca3af; margin: 0 0 14px 0; }
+  .sec-heading { color: #111827; font-size: 12.8pt; font-weight: 700; margin: 16px 0 7px 0; page-break-after: avoid; }
+  .subsec-heading { color: #1e293b; font-size: 11pt; font-weight: 700; margin: 12px 0 5px 0; page-break-after: avoid; }
+
+  /* Equations */
+  .math-box {
+    background: #f8fafc;
+    border-left: 3.5px solid #4f46e5;
+    padding: 8px 14px;
+    margin: 9px 0 11px 0;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 10.6pt;
+    text-align: center;
+    page-break-inside: avoid;
+  }
+
+  /* Tables */
+  .table-wrap { margin: 12px 0 16px 0; page-break-inside: avoid; }
+  .table-caption { font-size: 9.8pt; font-weight: 700; font-style: italic; color: #1f2937; margin-bottom: 5px; }
+  .report-table { width: 100%; border-collapse: collapse; font-size: 9.1pt; line-height: 1.38; }
+  .report-table th {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    text-align: left;
+    border: 1px solid #475569;
+    padding: 6px 7px;
+  }
+  .report-table td {
+    border: 1px solid #64748b;
+    padding: 5.5px 7px;
+    vertical-align: top;
+  }
+  .report-table tr:nth-child(even) td { background: #fafafa; }
+
+  /* Figures */
+  .fig-wrap {
+    margin: 12px 0 16px 0;
+    text-align: center;
+    page-break-inside: avoid;
+  }
+  .fig-wrap img {
+    height: auto;
+    max-height: 360px;
+    object-fit: contain;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+  }
+  .fig-caption {
+    font-size: 9.5pt;
+    font-weight: 700;
+    font-style: italic;
+    color: #1e293b;
+    margin-top: 6px;
+  }
+</style>
+</head>
+<body>
+
+    <div class="cover-page">
+      <div class="cover-top">
+        <div class="cover-small">A</div>
+        <div class="cover-title-sm">Project Report</div>
+        <div class="cover-small">on</div>
+        <div class="cover-title-sm">Major Project</div>
+        <div class="cover-project-name">Care-Vault</div>
+        <div class="cover-project-sub">Decentralized Electronic Health Records with Break-Glass Emergency Access &amp; Privacy-Preserving Clinical AI</div>
+        <div class="cover-small" style="margin-top:16px;">By</div>
+        <div class="cover-students">
+          Bhaskar Sharma (2300970100079)<br/>
+          Garv Sharma (2300970100087)<br/>
+          Khush Shegal (2300970100109)<br/>
+          Piyush Kumar Sonkar (2300970100133)
+        </div>
+        <div class="cover-super">
+          Under the Supervision of<br/>
+          <strong>Mr. Rajan Kumar</strong>
+        </div>
+      </div>
+
+      <div class="emblem-badge gcet-badge">GCET</div>
+
+      <div class="cover-dept">Computer Science and Engineering</div>
+      <div class="cover-college">
+        Galgotias College of Engineering &amp; Technology<br/>
+        Greater Noida, Uttar Pradesh<br/>
+        India-201306<br/>
+        <span style="font-weight:600; font-size:12pt;">Affiliated to</span>
+      </div>
+
+      <div class="emblem-badge aktu-badge">AKTU</div>
+
+      <div class="cover-univ">
+        Dr. A.P.J. Abdul Kalam Technical University<br/>
+        Lucknow, Uttar Pradesh, India-226031<br/>
+        October, 2026
+      </div>
+    </div>
+    <div class="page-break"></div>
+    
+    <div class="front-page">
+      <div class="college-header">
+        <div class="college-header-title">GALGOTIAS COLLEGE OF ENGINEERING &amp; TECHNOLOGY</div>
+        <div class="college-header-sub">GREATER NOIDA, UTTAR PRADESH, INDIA - 201306</div>
+      </div>
+      <h1 class="center-heading">CERTIFICATE</h1>
+      <p class="cert-para">
+        This is to certify that the project report entitled <strong>&ldquo;Care-Vault: Decentralized Electronic Health Records with Break-Glass Emergency Access and Privacy-Preserving Clinical AI&rdquo;</strong> submitted by <strong>Bhaskar Sharma (2300970100079)</strong>, <strong>Garv Sharma (2300970100087)</strong>, <strong>Khush Shegal (2300970100109)</strong>, and <strong>Piyush Kumar Sonkar (2300970100133)</strong> to the Galgotias College of Engineering &amp; Technology, Greater Noida, Uttar Pradesh, affiliated to Dr. A.P.J. Abdul Kalam Technical University, Lucknow, Uttar Pradesh in partial fulfillment for the award of Degree of Bachelor of Technology in Computer Science &amp; Engineering is a bonafide record of the project work carried out by them under my supervision during the academic year 2026&ndash;2027.
+      </p>
+      <div class="sig-row">
+        <div class="sig-box">
+          <strong>Mr. Rajan Kumar</strong><br/>
+          Project Supervisor<br/>
+          Dept. of CSE, GCET
+        </div>
+        <div class="sig-box">
+          <strong>Dr. Amrita Jyoti</strong><br/>
+          Professor and Head<br/>
+          Dept. of CSE, GCET
+        </div>
+      </div>
+    </div>
+    <div class="page-break"></div>
+    
+    <div class="front-page">
+      <div class="college-header">
+        <div class="college-header-title">GALGOTIAS COLLEGE OF ENGINEERING &amp; TECHNOLOGY</div>
+        <div class="college-header-sub">GREATER NOIDA, UTTAR PRADESH, INDIA - 201306</div>
+      </div>
+      <h1 class="center-heading">ACKNOWLEDGEMENT</h1>
+      <p class="ack-para">We have invested dedicated effort into designing, implementing, and empirically evaluating this project. However, this accomplishment would not have been possible without the kind support and mentorship of many individuals and our institution. We would like to extend our sincere gratitude to all of them.</p>
+      <p class="ack-para">We are deeply indebted to our supervisor, <strong style="color:#7a1c1c;">Mr. Rajan Kumar</strong>, for his invaluable technical guidance, constructive feedback, and constant supervision throughout every phase of development.</p>
+      <p class="ack-para">We are also extremely grateful to <strong>Dr. Amrita Jyoti</strong>, Professor and Head, Department of Computer Science and Engineering, GCET, for her insightful suggestions and institutional support throughout our project tenure. We extend our sincere thanks to all faculty and technical staff members of the Department of Computer Science and Engineering, GCET, for providing the computing infrastructure and encouragement needed to complete this work on schedule.</p>
+      <p class="ack-para">Finally, we express heartfelt gratitude toward our parents for their unwavering encouragement and to our peers who assisted us during system testing and evaluation.</p>
+      <div style="margin-top:48px; line-height:1.7; font-weight:600;">
+        Bhaskar Sharma (2300970100079)<br/>
+        Garv Sharma (2300970100087)<br/>
+        Khush Shegal (2300970100109)<br/>
+        Piyush Kumar Sonkar (2300970100133)
+      </div>
+    </div>
+    <div class="page-break"></div>
+    
+    <div class="front-page">
+      <h1 class="center-heading">ABSTRACT</h1>
+      <hr class="chapter-rule"/>
+      <p>Modern healthcare infrastructure relies overwhelmingly on centralized Electronic Health Record (EHR) silos managed by individual hospitals and cloud vendors. This centralized paradigm introduces three systemic vulnerabilities: single points of failure susceptible to ransomware and insider log tampering, severe interoperability barriers that strip patients of sovereignty over their longitudinal medical histories, and strict statutory boundaries under HIPAA, GDPR, and India&rsquo;s DPDP Act that prohibit institutions from pooling raw clinical data to train predictive Artificial Intelligence (AI) models.</p>
+      <p><strong>CareVault</strong>, integrated with the <strong>Health-AI</strong> analytical microservice, resolves this trilemma through a four-tier decentralized architecture combining Solidity smart contracts (<code>HealthRecord.sol</code>), InterPlanetary File System (IPFS) distributed storage, NIST AES-256-CBC symmetric encryption, and Federated Machine Learning. Medical payloads are encrypted off-chain with random 128-bit initialization vectors and fingerprinted via SHA-256 prior to IPFS pinning, while only fixed-length Content Identifiers (CIDs), Role-Based Access Control (RBAC) grants, and append-only audit logs are anchored on-chain. To eliminate cryptographic signature lockouts when trauma patients arrive unconscious, CareVault introduces a dual pre-authorized responder and Keccak-256 token <strong>Break-Glass Emergency Access</strong> protocol that unlocks survival-critical profiles immediately while recording an unforgeable EVM audit trail.</p>
+      <p>Empirical evaluation across 57 automated test assertions (100% pass rate), Hardhat EVM gas benchmarks, and a 10,000-patient physiological dataset demonstrates: (1) strictly invariant <strong>472,093-gas</strong> steady-state record anchoring ($0.0057 on Polygon Layer-2) from 100 KB to 10 MB—a <strong>13,882&times;</strong> gas reduction against naive on-chain storage at 10 MB—paired with <strong>513.7 MB/s</strong> AES-256 encryption throughput and <strong>100%</strong> single-bit tamper detection; (2) <strong>0.9697 ROC-AUC</strong> (98.95% overall accuracy and <strong>91.67%</strong> calibrated trauma sensitivity) delivered in <strong>1.47 ms</strong> mean FastAPI inference latency (113&times; faster than the 200 ms clinical SLA); and (3) <strong>98.80%</strong> global accuracy across <em>K</em> = 5 simulated hospital nodes via Federated Averaging with (&epsilon; = 2.0, &delta; = 10<sup>&minus;5</sup>)-Differential Privacy while keeping 100% of raw PHI strictly inside local hospital premises.</p>
+    </div>
+    <div class="page-break"></div>
+    
+    <h1 class="chapter-heading">CONTENTS</h1>
+    <hr class="chapter-rule"/>
+    <table class="report-table">
+      <thead><tr><th style="width:12%;">S.NO</th><th>CHAPTER / SECTION TITLE</th></tr></thead>
+      <tbody>
+        <tr><td>—</td><td>CERTIFICATE</td></tr>
+        <tr><td>—</td><td>ACKNOWLEDGEMENT</td></tr>
+        <tr><td>—</td><td>ABSTRACT</td></tr>
+        <tr><td>01</td><td>CHAPTER 1: INTRODUCTION (Background, Problem Statement, Objectives, Scope)</td></tr>
+        <tr><td>02</td><td>CHAPTER 2: LITERATURE SURVEY &amp; GAP ANALYSIS</td></tr>
+        <tr><td>03</td><td>CHAPTER 3: PROBLEM FORMULATION (Entities, Threat Model T1–T5, Mathematical Model, Hypotheses)</td></tr>
+        <tr><td>04</td><td>CHAPTER 4: SYSTEM ARCHITECTURE &amp; DETAILED DESIGN (4-Tier Design, UML Flows, Smart Contract)</td></tr>
+        <tr><td>05</td><td>CHAPTER 5: IMPLEMENTATION, DEPLOYMENT &amp; LIVE WEBSITE WALKTHROUGH (Screenshots Fig. 5.2–5.10)</td></tr>
+        <tr><td>06</td><td>CHAPTER 6: EMPIRICAL RESULT ANALYSIS (Test Matrix, Gas, Crypto/IPFS, AI ROC, FedAvg+DP, Latency)</td></tr>
+        <tr><td>07</td><td>CHAPTER 7: LIMITATIONS, CHALLENGES &amp; FUTURE SCOPE</td></tr>
+        <tr><td>08</td><td>CHAPTER 8: CONCLUSION</td></tr>
+        <tr><td>09</td><td>CHAPTER 9: REFERENCES</td></tr>
+      </tbody>
+    </table>
+
+    <h2 class="chapter-heading" style="margin-top:26px; font-size:15pt;">LIST OF TABLES</h2>
+    <table class="report-table">
+      <thead><tr><th style="width:12%;">NO.</th><th>TABLE TITLE</th></tr></thead>
+      <tbody>
+    <tr><td>01</td><td>Table 2.1: Comparative Literature &amp; Architectural Gap Analysis</td></tr>
+<tr><td>02</td><td>Table 3.1: System Entities and Adversarial Threat Model (T1–T5)</td></tr>
+<tr><td>03</td><td>Table 3.2: Consolidated Problem Constraints and Solution Mapping</td></tr>
+<tr><td>04</td><td>Table 5.1: CareVault Backend REST API, FastAPI &amp; Smart Contract Interface Matrix</td></tr>
+<tr><td>05</td><td>Table 6.1: Automated Repository Test Suite Execution Summary</td></tr>
+<tr><td>06</td><td>Table 6.2: Functional &amp; Adversarial Security Test Matrix (TC-01 – TC-08)</td></tr>
+<tr><td>07</td><td>Table 6.3: Measured Smart Contract Gas Consumption &amp; L1 vs. Polygon L2 Transaction Cost</td></tr>
+<tr><td>08</td><td>Table 6.4: Off-Chain AES-256-CBC Encryption, SHA-256 Fingerprinting &amp; Pipeline Latency</td></tr>
+<tr><td>09</td><td>Table 6.5: Health-AI Emergency Triage &amp; Multi-Tier Tabular Classification Metrics (N = 10,000)</td></tr>
+<tr><td>10</td><td>Table 6.6: Multi-Hospital Federated Learning (K = 5 Nodes, 15 Rounds) vs. Centralized Baseline</td></tr>
+<tr><td>11</td><td>Table 6.7: Consolidated System Performance &amp; Benchmark Summary (All Real Measured Values)</td></tr>
+      </tbody>
+    </table>
+    <div class="page-break"></div>
+
+    <h1 class="chapter-heading">LIST OF FIGURES</h1>
+    <hr class="chapter-rule"/>
+    <table class="report-table">
+      <thead><tr><th style="width:12%;">NO.</th><th>FIGURE TITLE</th></tr></thead>
+      <tbody>
+    <tr><td>01</td><td>Fig. 1.1: Centralized EHR Silos vs. Proposed CareVault + Health-AI Decentralized Ecosystem</td></tr>
+<tr><td>02</td><td>Fig. 2.1: Research Domain Intersection &amp; CareVault Gap Positioning</td></tr>
+<tr><td>03</td><td>Fig. 3.1: System Entities &amp; Adversarial Threat Model Defense Mapping (T1–T5)</td></tr>
+<tr><td>04</td><td>Fig. 3.2: Hybrid Off-Chain AES-256 Encryption, IPFS Pinning &amp; On-Chain Integrity Pipeline</td></tr>
+<tr><td>05</td><td>Fig. 4.1: Four-Tier CareVault + Health-AI System Architecture</td></tr>
+<tr><td>06</td><td>Fig. 4.2: UML Sequence Diagram — Encrypted Record Upload &amp; Authorized Clinician Retrieval</td></tr>
+<tr><td>07</td><td>Fig. 4.3: UML Sequence Diagram — Break-Glass Emergency Override &amp; Live AI Triage</td></tr>
+<tr><td>08</td><td>Fig. 5.1: CareVault Production Multi-Cloud &amp; EVM Network Deployment Topology</td></tr>
+<tr><td>09</td><td>Fig. 5.2: Passwordless Mobile OTP Verification Screen with Rate-Limited Session Onboarding</td></tr>
+<tr><td>10</td><td>Fig. 5.3: Patient Sovereignty Dashboard Showing Connected Web3 Wallet (0x7099...79C8), Emergency Contacts, and IPFS + SHA-256 Anchored Records</td></tr>
+<tr><td>11</td><td>Fig. 5.4: Live AI Triage &amp; Risk Assessment Banner (EMERGENCY · 100.0% Risk Score · CRITICAL · Trained ML Model) and On-Chain Doctor Consent Grant</td></tr>
+<tr><td>12</td><td>Fig. 5.5: Break-Glass Emergency Access Console Rendering Decrypted Survival Vitals, CRITICAL AI Stratification, and Automated Next-of-Kin / 108 Dispatch</td></tr>
+<tr><td>13</td><td>Fig. 5.6: Verified Clinician Portal (Dr. Rajeshwar Sharma) Demonstrating Live On-Chain Smart Contract Verification ('✓ Access Granted') and Shared IPFS Records</td></tr>
+<tr><td>14</td><td>Fig. 5.7: Healthcare Discovery Directory with Multi-Specialty Filtering, Clinician Ratings, and Real-Time Consultation Time-Slot Chips</td></tr>
+<tr><td>15</td><td>Fig. 5.8: Atomic Appointment Booking Interface Preventing Double-Booking Alongside Confirmed Specialist Consultations</td></tr>
+<tr><td>16</td><td>Fig. 5.9: Patient Medication Adherence Portal Tracking Daily Cardiovascular &amp; Metabolic Prescriptions</td></tr>
+<tr><td>17</td><td>Fig. 5.10: Hospital Administrator Governance Console Onboarding Verified Specialists and Tracking Institutional Directory Metrics (12 Doctors, 5 Hospitals)</td></tr>
+<tr><td>18</td><td>Fig. 6.1: (a) Measured Smart Contract Function Gas Profile &amp; Polygon L2 Cost; (b) Constant O(1) CareVault Gas vs. Naive O(|m|) EVM Storage</td></tr>
+<tr><td>19</td><td>Fig. 6.2: (a) Emergency Triage ROC Curves Highlighting the Calibrated 91.67% Sensitivity ER Operating Point; (b) Top Physiological Predictors</td></tr>
+<tr><td>20</td><td>Fig. 6.3: (a) 15-Round Multi-Hospital FedAvg + DP ROC-AUC Convergence (K = 5); (b) Privacy–Utility Parity Across Privacy Budgets</td></tr>
+<tr><td>21</td><td>Fig. 6.4: (a) Off-Chain AES-256 &amp; SHA-256 Latency Scaling (1 KB–10 MB); (b) Live FastAPI /predict Latency Distribution vs. 200 ms Clinical SLA</td></tr>
+      </tbody>
+    </table>
+    <div class="page-break"></div>
+    <h1 class="chapter-heading">Chapter 1 : Introduction</h1><hr class="chapter-rule"/><h2 class="sec-heading">1.1 Background</h2><p>The digitization of medical records has transformed hospital administration, yet healthcare remains one of the most heavily targeted sectors for cyberattacks worldwide. Because traditional Electronic Health Record (EHR) systems aggregate millions of patient histories inside centralized relational databases, a single compromised administrative credential exposes longitudinal Protected Health Information (PHI) and triggers severe statutory liability under frameworks such as the Health Insurance Portability and Accountability Act (HIPAA) [8] and India's Digital Personal Data Protection (DPDP) Act, 2023 [12]. Simultaneously, when a patient visits an external specialist or arrives unconscious at an unfamiliar emergency trauma center, clinicians face life-threatening delays retrieving blood types, severe drug allergies, active prescriptions, and recent cardiac or radiological reports trapped inside incompatible proprietary hospital databases.</p><p>Emerging distributed ledger technologies and privacy-preserving machine learning offer a structural resolution to these systemic failures. Blockchain removes single-point trust dependencies through cryptographic consensus [1], while programmable smart contracts on the Ethereum Virtual Machine (EVM) enforce deterministic, tamper-evident access control without relying on a mutable hospital database administrator [2]. Pairing smart contracts with the InterPlanetary File System (IPFS) eliminates prohibitive on-chain storage fees through content-addressed peer-to-peer storage [3], and Federated Learning decouples collaborative clinical Artificial Intelligence (AI) model training from centralized data pooling [4].</p><h2 class="sec-heading">1.2 Problem Statement</h2><p>Existing centralized hospital systems and first-generation blockchain EHR prototypes suffer from four unresolved engineering limitations:</p><ol><li><b>Loss of Patient Data Sovereignty:</b> Centralized hospital silos prevent patients from transparently auditing, granting, or revoking granular access to their own clinical records across independent healthcare providers, creating friction with statutory patient-access and auditability mandates [8], [12].</li><li><b>Prohibitive On-Chain Storage Costs and Public Gateway Exposure:</b> Storing raw diagnostic files (multi-megabyte PDFs or DICOM scans) directly inside Ethereum contract state violates patient confidentiality because EVM state is globally replicated, while incurring linear <i>O</i>(|<i>m</i>|) gas fees (~655 million gas per MB) [2]. Conversely, storing plaintext files on IPFS exposes sensitive payloads to any peer holding the Content Identifier (CID) unless fortified by client-authorized symmetric encryption [3], [6].</li><li><b>The Emergency Access Paradox:</b> Earlier blockchain EHR frameworks such as MedRec [7] demonstrated patient-signed smart contract permissions, yet pure wallet-signature authentication breaks down in acute trauma scenarios where an unconscious or incapacitated patient cannot sign a cryptographic transaction to authorize emergency room access.</li><li><b>Siloed Clinical AI Training:</b> Hospitals cannot legally pool raw PHI into centralized cloud data lakes to train high-accuracy emergency triage models without risking HIPAA, GDPR, and DPDP violations [8], [12]. Unlocking cross-institutional diagnostic intelligence requires decentralized optimization fortified with formal mathematical privacy bounds [4], [5].</li></ol>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_1_1_silos_vs_carevault.png" style="max-width:96%;" alt="Fig. 1.1: Centralized EHR Silos vs. Proposed CareVault + Health-AI Decentralized Ecosystem"/>
+              <div class="fig-caption">Fig. 1.1: Centralized EHR Silos vs. Proposed CareVault + Health-AI Decentralized Ecosystem</div>
+            </div>
+            <h2 class="sec-heading">1.3 Project Objectives</h2><ul><li>Design and deploy an EVM Solidity smart contract (<code>HealthRecord.sol</code>, Solidity 0.8.24) enforcing deterministic Role-Based Access Control (RBAC), patient ownership registries, time-bounded doctor grants, and dual-mode emergency overrides across Patients, Doctors, Administrators, and Emergency Responders [2].</li><li>Implement a hybrid off-chain cryptographic storage pipeline combining NIST-standardized <b>AES-256-CBC symmetric encryption</b> [6] and <b>SHA-256 content fingerprinting</b> with multi-provider <b>IPFS content addressing</b> (Pinata, Infura, Kubo, and resilient local-hash fallback) [3] at strictly constant <i>O</i>(1) on-chain gas cost.</li><li>Engineer an auditable <b>Break-Glass Emergency Access</b> protocol overcoming the signature lockouts of prior blockchain EHRs [7], enabling pre-authorized responders or Keccak-256 token holders to retrieve survival-critical profiles immediately while permanently recording non-repudiable on-chain audit logs [2], [8].</li><li>Build the <b>Health-AI</b> Python/FastAPI microservice delivering sub-2 ms real-time emergency triage risk stratification (Random Forest &amp; Gradient Boosting ensembles [9], [10]), 4-tier tabular clinical classification, autonomous health monitoring agents, and <b>Federated Averaging (FedAvg)</b> [4] fortified with <b>(&epsilon;, &delta;)-Differential Privacy</b> [5].</li><li>Deliver a responsive, production-ready React 18 Web3 Single-Page Application (SPA) integrating passwordless OTP + JWT session security alongside MetaMask cryptographic wallet signing across dedicated Patient, Doctor, Emergency, Discovery, and Admin portals.</li></ul><h2 class="sec-heading">1.4 Scope of the Project</h2><p>CareVault operates as an end-to-end full-stack decentralized application (dApp) covering complete clinical record lifecycle management: mobile OTP &amp; Web3 wallet onboarding, hospital and specialist directory discovery, atomic appointment slot scheduling, medication adherence tracking, AES-256 encrypted record upload [3], [6], on-chain consent delegation and revocation [7], break-glass emergency triage, and multi-hospital Federated Learning [4], [5]. The architecture targets EVM-compatible Layer-2 networks such as <b>Polygon Amoy / Polygon PoS</b> [11] paired with containerized Node.js/Express and Python/FastAPI microservices deployed on Railway and Vercel.</p><div class="page-break"></div><h1 class="chapter-heading">Chapter 2 : Literature Survey &amp; Gap Analysis</h1><hr class="chapter-rule"/><p>Prior research in secure healthcare informatics spans three foundational domains: decentralized ledger and storage infrastructure, privacy-preserving clinical machine learning, and blockchain-based Electronic Health Record (EHR) frameworks. This chapter synthesizes peer-reviewed literature across these domains to establish the technical research gaps addressed by CareVault and Health-AI.</p><h2 class="sec-heading">2.1 Decentralized Infrastructure: Blockchain and Distributed Storage</h2><p>The transition away from single-point-of-failure client-server databases began with Nakamoto [1], who introduced a peer-to-peer cryptographic ledger guaranteeing tamper-evident transaction history without a trusted central authority. Extending this paradigm beyond currency transfers, Wood [2] formalized the Ethereum Virtual Machine (EVM)—a deterministic, quasi-Turing-complete state machine executing programmable smart contracts. In healthcare architectures, Ethereum smart contracts enable automated, immutable enforcement of patient consent rules and permanent audit trails immune to insider database manipulation [2].</p><p>However, storing multi-megabyte diagnostic artifacts directly inside the Ethereum state trie is computationally and economically prohibitive: each 32-byte EVM <code>SSTORE</code> word consumes up to 20,000 gas, translating to roughly 655 million gas (~21× the entire Ethereum block gas limit) for a single 1 MB clinical PDF [2]. To decouple payload storage from consensus, Benet [3] proposed the InterPlanetary File System (IPFS), a content-addressed peer-to-peer file system indexing blobs via cryptographic multihashes—Content Identifiers (CIDs). Any single-bit alteration to a medical document alters its SHA-256 digest and CID, providing intrinsic cryptographic tamper detection while keeping heavy clinical files off-chain [3]. Layer-2 EVM rollups and sidechains such as Polygon [11] further reduce smart contract transaction fees by three orders of magnitude below Layer-1 mainnet.</p><h2 class="sec-heading">2.2 Privacy-Preserving Clinical Artificial Intelligence</h2><p>Supervised ensemble learning—notably Breiman's Random Forests [9] and Friedman's Gradient Boosting Machines [10]—achieves strong predictive discrimination on tabular physiological vitals for early emergency department (ED) triage. Yet conventional centralized training pipelines require aggregating raw patient spreadsheets across hospitals onto a single cloud server, violating statutory data-locality and minimum-necessary disclosure mandates.</p><p>To decouple collaborative model optimization from centralized data collection, McMahan et al. [4] introduced <b>Federated Learning</b> and the <b>Federated Averaging (FedAvg)</b> algorithm, wherein hospital nodes train local models on private datasets and transmit only parameter updates to an aggregation server. Because subsequent gradient-inversion studies proved that raw weight updates can still leak membership traits, Dwork and Roth [5] established the mathematical framework of <b>(&epsilon;, &delta;)-Differential Privacy</b>, proving that gradient norm clipping combined with calibrated Gaussian or Laplace noise provides provable bounds against individual record reconstruction.</p><h2 class="sec-heading">2.3 Cryptographic Confidentiality, Blockchain EHRs, and Regulatory Compliance</h2><p>Because public IPFS gateways allow any node possessing a CID to fetch the underlying blob [3], storing unencrypted medical records on IPFS leaks PHI. The National Institute of Standards and Technology (NIST) standardized the Advanced Encryption Standard (AES, FIPS PUB 197) [6], whose 256-bit key specification (AES-256) remains the clinical gold standard for securing electronic PHI at rest and in transit.</p><p>In decentralized healthcare systems, Azaria et al. [7] pioneered <b>MedRec</b>, demonstrating Ethereum smart contracts for patient-provider viewing permissions. While MedRec validated patient-sovereign consent on-chain, it leaves two critical clinical gaps unresolved: (1) it lacks an accountable cryptographic <b>Break-Glass emergency override</b> when a patient arrives unconscious and unable to sign wallet transactions, and (2) it incorporates no real-time AI triage or federated learning layer. Real-world deployment must satisfy both HIPAA Privacy/Security Rules (45 CFR Parts 160 &amp; 164) [8] and India's Ayushman Bharat Digital Mission (ABDM) / DPDP Act, 2023 safeguards [12].</p><h2 class="sec-heading">2.4 Comparative Gap Analysis</h2>
+            <div class="table-wrap">
+              <div class="table-caption">Table 2.1: Comparative Literature &amp; Architectural Gap Analysis</div>
+              <table class="report-table">
+                <thead><tr><th>Evaluation Dimension</th><th>Centralized Cloud EHRs</th><th>First-Gen Blockchain EHRs (MedRec [7])</th><th>Centralized Medical AI</th><th>CareVault + Health-AI (Implemented)</th></tr></thead>
+                <tbody><tr><td>Data Ownership</td><td>Hospital / Cloud Vendor controlled</td><td>Patient-controlled (EOA wallet)</td><td>Institution / Cloud controlled</td><td>Patient-sovereign cryptographic RBAC + OTP/JWT</td></tr><tr><td>Storage Confidentiality &amp; Cost</td><td>Centralized DB (Single point of failure)</td><td>On-chain pointers; often unencrypted IPFS</td><td>Centralized cloud data lakes</td><td>Off-chain AES-256-CBC + SHA-256 + IPFS CID at O(1) 472k gas</td></tr><tr><td>Tamper-Evident Auditability</td><td>Mutable DBA server logs</td><td>Immutable on-chain logs</td><td>Rarely audited</td><td>Dual On-Chain AuditEntry struct + EVM Event LOGs</td></tr><tr><td>Emergency 'Break-Glass' Access</td><td>Manual admin override (low transparency)</td><td>Absent (patient signature lockout)</td><td>Not applicable</td><td>Dual Pre-Authorized Responder &amp; Keccak-256 Token Override</td></tr><tr><td>Real-Time Clinical Triage AI</td><td>Static rules / costly 3P add-ons</td><td>Absent</td><td>High accuracy, severe privacy risk</td><td>1.47 ms ML Triage (0.9697 AUC) + 4-Tier Tabular Classifier</td></tr><tr><td>Privacy-Preserving Training</td><td>No</td><td>No</td><td>No (violates HIPAA/DPDP locality)</td><td>5-Hospital FedAvg + (ε, δ)-Differential Privacy (0 PHI shared)</td></tr></tbody>
+              </table>
+            </div>
+            <h2 class="sec-heading">2.5 Summary of Research Gaps Addressed</h2><ol><li><b>Bridging Cryptographic Sovereignty and Trauma Usability:</b> Existing blockchain EHRs [7] enforce rigid patient-signed access but fail during acute unconscious trauma; CareVault introduces dual responder-authorized and token-gated on-chain break-glass protocols with permanent auditability.</li><li><b>Confidential Off-Chain Storage at Verified Constant Gas:</b> Pairing AES-256-CBC encryption [6] and SHA-256 content hashing with IPFS CID anchoring [3] eliminates public gateway leakage while holding EVM gas strictly invariant at 472,093 gas across 100 KB–10 MB files (13,882× lower than naive on-chain storage at 10 MB).</li><li><b>Unifying Decentralized EHRs with Sub-2 ms Compliant AI:</b> Integrating calibrated ensemble triage (91.67% emergency recall) and 5-hospital FedAvg + Differential Privacy [4], [5] directly alongside the EHR layer enables rapid trauma stratification without violating HIPAA/DPDP data locality [8], [12].</li></ol>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_2_1_research_gap_intersection.png" style="max-width:94%;" alt="Fig. 2.1: Research Domain Intersection &amp; CareVault Gap Positioning"/>
+              <div class="fig-caption">Fig. 2.1: Research Domain Intersection &amp; CareVault Gap Positioning</div>
+            </div>
+            <div class="page-break"></div><h1 class="chapter-heading">Chapter 3 : Problem Formulation</h1><hr class="chapter-rule"/><h2 class="sec-heading">3.1 Core Problem Statement</h2><p>Contemporary Electronic Health Record ecosystems confront an unresolved trilemma across <b>cryptographic confidentiality</b>, <b>emergency trauma availability</b>, and <b>collaborative diagnostic intelligence</b>. The formal engineering problem addressed by CareVault and Health-AI is to design and empirically validate a four-tier decentralized system that simultaneously guarantees: (1) constant-gas <i>O</i>(1) on-chain integrity anchoring with zero off-chain plaintext exposure [2], [3], [6]; (2) zero-delay, non-repudiable break-glass emergency access for incapacitated patients [7], [8]; and (3) sub-200 ms real-time triage inference backed by multi-institutional Federated Learning under formal Differential Privacy bounds [4], [5].</p><h2 class="sec-heading">3.2 System Entities and Adversarial Threat Model</h2><p>Let the CareVault ecosystem consist of five formal entity sets:</p><ul><li><b>Patients (<i>P</i>):</b> Sovereign owners of longitudinal medical records <i>m</i> &isin; <i>M</i>, authenticated via mobile OTP/JWT credentials and Ethereum Externally Owned Accounts (EOAs) [2].</li><li><b>Licensed Clinicians (<i>D</i>):</b> Verified specialist physicians authorized to query and decrypt patient records subject to active, non-expired on-chain consent grants [7].</li><li><b>Emergency Responders (<i>R</i>):</b> Credentialed ER trauma physicians, paramedics, or emergency token bearers permitted to invoke audited break-glass overrides during acute clinical distress.</li><li><b>Hospital Administrators (<i>A</i>):</b> Institutional registrars managing verified healthcare provider directories and administrative governance on <code>HealthRecord.sol</code>.</li><li><b>Federated Hospital Nodes (<i>H</i> = {1, 2, ..., <i>K</i>}):</b> Independent medical centers holding private local clinical datasets <i>D<sub>k</sub></i> governed by HIPAA and DPDP locality boundaries [8], [12].</li></ul>
+            <div class="table-wrap">
+              <div class="table-caption">Table 3.1: System Entities and Adversarial Threat Model (T1–T5)</div>
+              <table class="report-table">
+                <thead><tr><th>Threat ID</th><th>Adversary Profile</th><th>Attack Surface &amp; Objective</th><th>Implemented Cryptographic / Protocol Defense</th></tr></thead>
+                <tbody><tr><td>T1</td><td>Compromised Database Administrator</td><td>Silently alters, backdates, or deletes medical records or historical access logs in centralized servers.</td><td>Immutable EVM consensus, SHA-256 contentHash verification, and append-only on-chain AuditEntry + Event logs (HealthRecord.sol) [1], [2].</td></tr><tr><td>T2</td><td>Public IPFS Network Interceptor</td><td>Scrapes public IPFS gateways or DHT routing tables using exposed CIDs to read raw patient files.</td><td>Mandatory off-chain AES-256-CBC encryption with per-record CSPRNG 128-bit IV prior to IPFS upload (encrypt.js) [6].</td></tr><tr><td>T3</td><td>Sybil / Rogue Wallet Attacker</td><td>Generates anonymous Ethereum wallets to impersonate a doctor or invoke unauthorized emergency overrides.</td><td>On-chain onlyPatientOrAdmin, emergencyAuthorized[patientId][msg.sender], and Keccak-256 token verification gates [2].</td></tr><tr><td>T4</td><td>Insider Snooping via Emergency Override</td><td>A credentialed responder invokes break-glass access on a non-emergency patient without clinical justification.</td><td>Mandatory non-empty clinical reason check + permanent on-chain EmergencyAccessed / BreakGlassAccess audit trail + instant SMS/push patient alerts [8].</td></tr><tr><td>T5</td><td>Honest-but-Curious AI Aggregator</td><td>Inspects hospital weight updates during Federated Learning to infer individual patient membership or diagnoses.</td><td>Federated Averaging (FedAvg) [4] coupled with L2 gradient norm clipping (C = 1.0) and calibrated Gaussian/Laplace DP noise [5].</td></tr></tbody>
+              </table>
+            </div>
+            
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_3_1_threat_model.png" style="max-width:96%;" alt="Fig. 3.1: System Entities &amp; Adversarial Threat Model Defense Mapping (T1–T5)"/>
+              <div class="fig-caption">Fig. 3.1: System Entities &amp; Adversarial Threat Model Defense Mapping (T1–T5)</div>
+            </div>
+            <h2 class="sec-heading">3.3 Mathematical Formulation of Core Sub-Problems</h2><h3 class="subsec-heading">Sub-Problem 1: Constant-Cost Confidential Storage and Integrity Anchoring</h3><p>Let <i>m</i> denote a serialized clinical record (vitals JSON, lab panel, or diagnostic PDF) of byte length |<i>m</i>|. Writing <i>m</i> directly into EVM contract storage via <code>SSTORE</code> incurs linear gas complexity <i>O</i>(|<i>m</i>|), costing approximately 20,000 gas per 32-byte word. CareVault formulates a two-stage off-chain cryptographic pipeline:</p><div class="math-box"><i>C<sub>m</sub></i> = IV || Enc<sub>AES-256-CBC</sub>(<i>k<sub>m</sub></i>, IV, <i>m</i>), &nbsp;&nbsp;&nbsp; <i>h<sub>m</sub></i> = SHA-256(<i>m</i>), &nbsp;&nbsp;&nbsp; CID<sub><i>m</i></sub> = Multihash(SHA-256(<i>C<sub>m</sub></i>))</div><p>Only the fixed-size metadata tuple (<code>patientId</code>, <code>CID<sub>m</sub></code>, <code>h<sub>m</sub></code>, <code>t<sub>upload</sub></code>) is anchored inside <code>HealthRecord.sol</code>, reducing on-chain storage complexity from <i>O</i>(|<i>m</i>|) to strictly constant <i>O</i>(1) per record. Upon retrieval of candidate payload <i>m'</i>, integrity verification succeeds if and only if:</p><div class="math-box">SHA-256(<i>m'</i>) = <i>h<sub>m</sub></i><sup>on-chain</sup> &nbsp;&and;&nbsp; Multihash(SHA-256(<i>C'<sub>m</sub></i>)) = CID<sub><i>m</sub></i><sup>on-chain</sup></div><h3 class="subsec-heading">Sub-Problem 2: Time-Bounded RBAC and Dual Break-Glass Access</h3><p>Extending MedRec [7], define the standard authorization decision &Phi;<sub>std</sub>(<i>p</i>, <i>u</i>, <i>t</i>) &isin; {0, 1} for patient <i>p</i> &isin; <i>P</i> and requesting clinician <i>u</i> at block timestamp <i>t</i>:</p><div class="math-box">&Phi;<sub>std</sub>(<i>p</i>, <i>u</i>, <i>t</i>) = 1 &nbsp;if&nbsp; <i>u</i> = Owner(<i>p</i>) &or; (Grant[<i>p</i>][<i>u</i>].active = true &and; (Grant[<i>p</i>][<i>u</i>].expiresAt = 0 &or; <i>t</i> &le; Grant[<i>p</i>][<i>u</i>].expiresAt)); &nbsp;else 0</div><p>When patient <i>p</i> is unconscious (&Phi;<sub>std</sub> = 0), CareVault defines the constrained Break-Glass Emergency Function &Phi;<sub>emg</sub>(<i>p</i>, <i>r</i>, &tau;, &kappa;, <i>t</i>) for responder <i>r</i> with clinical justification &tau; (|&tau;| &gt; 0) and optional emergency token &kappa;:</p><div class="math-box">&Phi;<sub>emg</sub>(<i>p</i>, <i>r</i>, &tau;, &kappa;, <i>t</i>) = <i>I</i>(<i>r</i> &isin; <i>R<sub>p</sub></i><sup>auth</sup> &or; Keccak256(&kappa;) = TokenHash[<i>p</i>]) &middot; <i>I</i>(|&tau;| &gt; 0) &middot; <i>I</i>(EmitAuditLog(<i>p</i>, <i>r</i>, &tau;, <i>t</i>) = 1)</div><p>The unified access control invariant is &Phi;(<i>p</i>, <i>u</i>, <i>t</i>) = max(&Phi;<sub>std</sub>(<i>p</i>, <i>u</i>, <i>t</i>), &Phi;<sub>emg</sub>(<i>p</i>, <i>u</i>, &tau;, &kappa;, <i>t</i>)). If atomic audit logging fails, EVM execution reverts entirely, guaranteeing 100% non-repudiable traceability [2], [8].</p><h3 class="subsec-heading">Sub-Problem 3: Privacy-Preserving Collaborative Triage Optimization</h3><p>Let <i>K</i> independent hospitals hold private clinical datasets {<i>D</i><sub>1</sub>, ..., <i>D<sub>K</sub></i>} with sample counts <i>n<sub>k</sub></i> = |<i>D<sub>k</sub></i>|, total population <i>N</i> = &sum;<sub><i>k</i>=1..<i>K</i></sub> <i>n<sub>k</sub></i>, and strict locality <i>D<sub>k</sub></i> &cap; ServerStorage = &empty;. Following McMahan et al. [4] and Dwork &amp; Roth [5], each hospital optimizes local parameters <i>W<sub>k</sub></i><sup>(<i>t</i>)</sup>, clips gradient norms at bound <i>C</i>, injects calibrated Gaussian noise, and aggregates globally via FedAvg:</p><div class="math-box"><i>W&#771;<sub>k</sub></i><sup>(<i>t</i>)</sup> = <i>W<sub>k</sub></i><sup>(<i>t</i>)</sup> + <i>N</i>(0, &sigma;<sup>2</sup><i>C</i><sup>2</sup><i>I</i>), &nbsp;&nbsp;&nbsp;&nbsp; <i>W</i><sub>global</sub><sup>(<i>t</i>+1)</sup> = &sum;<sub><i>k</i>=1</sub><sup><i>K</i></sup> (<i>n<sub>k</sub></i> / <i>N</i>) &middot; <i>W&#771;<sub>k</sub></i><sup>(<i>t</i>)</sup></div><p>subject to formal (&epsilon;, &delta;)-Differential Privacy Pr[<i>M</i>(<i>D<sub>k</sub></i>) &isin; <i>S</i>] &le; <i>e</i><sup>&epsilon;</sup> &middot; Pr[<i>M</i>(<i>D'<sub>k</sub></i>) &isin; <i>S</i>] + &delta; and real-time clinical inference latency <i>T</i><sub>inf</sub> &lt; 200 ms.</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_3_2_hybrid_encryption_pipeline.png" style="max-width:96%;" alt="Fig. 3.2: Hybrid Off-Chain AES-256 Encryption, IPFS Pinning &amp; On-Chain Integrity Pipeline"/>
+              <div class="fig-caption">Fig. 3.2: Hybrid Off-Chain AES-256 Encryption, IPFS Pinning &amp; On-Chain Integrity Pipeline</div>
+            </div>
+            <h2 class="sec-heading">3.4 Consolidated Constraints and Research Hypotheses</h2>
+            <div class="table-wrap">
+              <div class="table-caption">Table 3.2: Consolidated Problem Constraints and Solution Mapping</div>
+              <table class="report-table">
+                <thead><tr><th>Problem Dimension</th><th>Baseline Limitation</th><th>Formal Target Constraint</th><th>CareVault + Health-AI Formulation</th></tr></thead>
+                <tbody><tr><td>On-Chain Gas Scaling</td><td>Direct EVM file storage costs O(|m|) gas (~6.55B gas at 10 MB)</td><td>Constant O(1) gas independent of payload size</td><td>Anchor 46-byte CID + 64-char SHA-256 hex in HealthRecord.sol (472,093 gas)</td></tr><tr><td>Off-Chain Confidentiality</td><td>Public IPFS gateways expose unencrypted medical blobs</td><td>Zero plaintext PHI on IPFS or blockchain state</td><td>AES-256-CBC encryption with random 16-byte IV prior to pinning</td></tr><tr><td>Emergency Trauma Access</td><td>Wallet-only EHRs lock out unconscious patients</td><td>Zero-wait emergency access with 100% auditability</td><td>Dual emergencyAccess() &amp; breakGlassAccess() + atomic EVM audit log</td></tr><tr><td>Cross-Hospital AI Privacy</td><td>Centralized ML violates HIPAA/DPDP locality; raw gradients leak</td><td>Zero raw PHI transfer; bounded (ε, δ)-DP</td><td>5-Node FedAvg + L2 norm clipping (C=1.0) + Gaussian DP noise</td></tr><tr><td>Clinical Triage Latency</td><td>Batch hospital analytics delay acute ER intervention</td><td>End-to-end inference T_inf &lt; 200 ms</td><td>Asynchronous FastAPI microservice achieving 1.47 ms mean latency</td></tr></tbody>
+              </table>
+            </div>
+            <p>Four falsifiable <b>Research Hypotheses (H1–H4)</b> are empirically tested in Chapter 6: <b>H1</b> (100% unauthorized access rejection &amp; single-bit tamper detection), <b>H2</b> (strictly constant <i>O</i>(1) gas across 100 KB–10 MB clinical payloads), <b>H3</b> (sub-second accountable break-glass emergency profile retrieval), and <b>H4</b> (FedAvg + DP accuracy within 1%–3% of centralized training with <i>T</i><sub>inf</sub> &lt; 200 ms).</p><div class="page-break"></div><h1 class="chapter-heading">Chapter 4 : System Architecture &amp; Detailed Design</h1><hr class="chapter-rule"/><h2 class="sec-heading">4.1 Four-Tier Architectural Overview</h2><p>CareVault decouples client presentation, cryptographic file orchestration, immutable ledger consensus, and clinical machine learning into four modular tiers:</p><ol><li><b>Tier 1 — Presentation Layer (<code>frontend/</code>):</b> A React 18 Single-Page Application (167.87 kB gzipped bundle) integrating passwordless OTP authentication, MetaMask Ethers.js v6 wallet signing, role-specific dashboards (Patient, Doctor, Admin), healthcare discovery, appointment booking, medication adherence, and floating one-tap SOS / Break-Glass emergency controls.</li><li><b>Tier 2 — Off-Chain Orchestration &amp; Storage Layer (<code>backend/</code>):</b> A Node.js v24 &amp; Express 5 API gateway enforcing HTTP security headers (HSTS, X-Frame-Options, CSP nosniff), sliding-window OTP rate limiting, JWT role middleware, AES-256-CBC payload encryption/decryption (<code>utils/encrypt.js</code>), multi-provider IPFS pinning (<code>ipfsClient.js</code>), and Ethers.js smart contract synchronization (<code>blockchainClient.js</code>).</li><li><b>Tier 3 — Consensus &amp; Access Control Layer (<code>blockchain/</code>):</b> <code>HealthRecord.sol</code> compiled under Solidity 0.8.24 (Hardhat / Polygon Amoy Chain ID 80002), serving as the immutable source of truth for patient wallet ownership, CID &amp; SHA-256 record commitments, time-bounded clinician grants, emergency responder authorizations, Keccak-256 break-glass tokens, and tamper-evident audit entries.</li><li><b>Tier 4 — Intelligence &amp; Privacy Layer (<code>ai/</code>):</b> An asynchronous Python FastAPI &amp; Uvicorn microservice (<code>ai_server.py</code>) hosting pre-trained Random Forest &amp; Gradient Boosting emergency predictors, multi-tier tabular clinical classifiers, IoT vitals monitoring agents, and PyTorch Federated Learning (<code>FederatedTrainer</code>) fortified with Differential Privacy (<code>PrivacyManager</code>).</li></ol>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_4_1_four_tier_architecture.png" style="max-width:96%;" alt="Fig. 4.1: Four-Tier CareVault + Health-AI System Architecture"/>
+              <div class="fig-caption">Fig. 4.1: Four-Tier CareVault + Health-AI System Architecture</div>
+            </div>
+            <h2 class="sec-heading">4.2 End-to-End Operational Data Flows</h2><h3 class="subsec-heading">Workflow A: Encrypted Record Upload, Anchoring &amp; Live AI Risk Scoring</h3><p>When a patient submits clinical vitals and diagnostic notes in <code>PatientDashboard.jsx</code>: (1) physiological inputs are normalized (including automatic °F-to-°C conversion and symptom severity mapping) and scored by <code>POST /api/ai/predict</code> in 1.47 ms; (2) <code>encrypt.js</code> generates a cryptographically random 16-byte IV, encrypts the JSON/file payload via AES-256-CBC, and computes its 64-character SHA-256 content fingerprint; (3) <code>ipfsClient.js</code> pins the encrypted envelope to IPFS (Pinata/Infura/Kubo or resilient local content-hash store) and returns its CID; and (4) <code>blockchainClient.js</code> invokes <code>addRecord(patientId, ipfsHash, contentHash)</code> on <code>HealthRecord.sol</code>, anchoring the immutable commitment and emitting <code>RecordAdded</code>.</p><h3 class="subsec-heading">Workflow B: Time-Bounded Consent &amp; Authorized Clinician Retrieval</h3><p>The patient grants clinician access via <code>grantAccess(patientId, doctorWallet, expiresAt)</code> on <code>HealthRecord.sol</code>. When the clinician opens <code>DoctorDashboard.jsx</code> and queries a Patient ID, the smart contract view function <code>hasAccess(patientId, doctorWallet)</code> deterministically verifies both active grant status and block timestamp expiry before releasing anchored IPFS CIDs for authorized decryption.</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_4_2_sequence_upload_retrieval.png" style="max-width:96%;" alt="Fig. 4.2: UML Sequence Diagram — Encrypted Record Upload &amp; Authorized Clinician Retrieval"/>
+              <div class="fig-caption">Fig. 4.2: UML Sequence Diagram — Encrypted Record Upload &amp; Authorized Clinician Retrieval</div>
+            </div>
+            <h3 class="subsec-heading">Workflow C: Break-Glass Emergency Override &amp; Sub-2 ms Trauma Triage</h3><p>When an unconscious trauma patient arrives at an emergency department: (1) a verified ER responder opens <code>EmergencyAccess.jsx</code> and invokes <code>emergencyAccess(patientId, reason)</code> (or <code>breakGlassAccess(patientId, hashedToken, reason)</code> using the patient's emergency medallion/card token); (2) <code>HealthRecord.sol</code> validates authorization, appends an immutable <code>AuditEntry</code>, and emits <code>EmergencyAccessed</code> / <code>BreakGlassAccess</code>; (3) the backend decrypts the latest survival-critical record, dispatches automated SMS/push alerts to emergency contacts and 108 ambulance dispatch, and streams patient vitals to <code>EmergencyPredictor</code>—rendering a complete <code>CRITICAL / EMERGENCY</code> clinical summary on screen.</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_4_3_sequence_break_glass.png" style="max-width:96%;" alt="Fig. 4.3: UML Sequence Diagram — Break-Glass Emergency Override &amp; Live AI Triage"/>
+              <div class="fig-caption">Fig. 4.3: UML Sequence Diagram — Break-Glass Emergency Override &amp; Live AI Triage</div>
+            </div>
+            <h2 class="sec-heading">4.3 Smart Contract State &amp; Security Design (HealthRecord.sol)</h2><p>Compiled under Solidity 0.8.24 (with native checked arithmetic preventing integer overflow/underflow), <code>HealthRecord.sol</code> (236 SLOC, 14,970 bytes deployed runtime bytecode) implements three primary structs—<code>Record</code> (id, patientId, ipfsHash, contentHash, timestamp, uploader), <code>AccessGrant</code> (grantee, expiresAt, active), and <code>AuditEntry</code> (id, patientId, actor, action, detail, timestamp)—backed by <i>O</i>(1) hash-table mappings (<code>patientOwners</code>, <code>accessPermissions</code>, <code>emergencyAuthorized</code>, <code>emergencyTokens</code>) and nine indexed EVM audit events.</p><div class="page-break"></div><h1 class="chapter-heading">Chapter 5 : Implementation &amp; System Walkthrough</h1><hr class="chapter-rule"/><h2 class="sec-heading">5.1 Module-Wise Implementation Summary</h2><ul><li><b>Blockchain Module (<code>blockchain/</code>):</b> Implemented in <code>contracts/HealthRecord.sol</code> using Hardhat v2 and Ethers.js v6, configured in <code>hardhat.config.js</code> for local EVM simulation (Chain ID <code>31337</code>), Polygon Amoy Testnet (Chain ID <code>80002</code>), and Ethereum Sepolia, alongside automated Chai/Mocha contract verification suites (<code>test/HealthRecord.test.js</code>) and deployment scripts (<code>scripts/deploy.js</code>).</li><li><b>Backend &amp; Cryptographic Gateway (<code>backend/</code>):</b> Implemented on Node.js v24 and Express 5 across six modular route/controller pairs (<code>auth</code>, <code>health</code>, <code>providers</code>, <code>appointments</code>, <code>content</code>, <code>ai</code>). <code>utils/encrypt.js</code> performs SHA-256 key normalization and AES-256-CBC encryption; <code>ipfsClient.js</code> implements cascading multi-provider pinning (Pinata JWT &rarr; Infura &rarr; Kubo Node &rarr; deterministic SHA-256 local fallback) so record creation never suffers HTTP 500 downtime; <code>db/database.js</code> implements atomic temp-file-and-rename persistence with automatic 7-day doctor slot replenishment.</li><li><b>Health-AI &amp; Federated Engine (<code>ai/</code>):</b> Built on Python, FastAPI, Uvicorn, Scikit-Learn, and CPU-optimized PyTorch. <code>train_model.py</code> trains 200-tree Random Forest and Gradient Boosting classifiers on the 10,000-record physiological dataset (<code>medical_data_emergency.csv</code>); <code>data_preprocessor.py</code> normalizes heterogeneous clinical schemas; <code>federated_learning.py</code> &amp; <code>node_manager.py</code> execute multi-node <code>SimpleHealthModel</code> (10 &rarr; 64 &rarr; 32 &rarr; 1 MLP) FedAvg aggregation with Gaussian/Laplace DP noise (<code>privacy.py</code>).</li><li><b>Web3 React Frontend (<code>frontend/</code>):</b> Built with React 18, Ethers.js v6, and responsive glassmorphic CSS (<code>App.css</code>), compiling to a lightweight <b>167.87 kB</b> gzipped JavaScript bundle and <b>2.63 kB</b> CSS bundle.</li></ul>
+            <div class="table-wrap">
+              <div class="table-caption">Table 5.1: CareVault Backend REST API, FastAPI &amp; Smart Contract Interface Matrix</div>
+              <table class="report-table">
+                <thead><tr><th>Layer / Module</th><th>Endpoint / Function Signature</th><th>Auth / Guard</th><th>Operational Purpose</th></tr></thead>
+                <tbody><tr><td>Backend Auth</td><td>POST /api/auth/send-otp, /verify-otp, /register</td><td>Rate-Limited (10/5m)</td><td>Passwordless 6-digit OTP verification, onboarding &amp; signed JWT issuance</td></tr><tr><td>Backend Health</td><td>POST /api/health, GET /api/health?patientId=...</td><td>JWT Bearer</td><td>AES-256-CBC encryption, SHA-256 hashing, IPFS pinning &amp; EVM anchoring</td></tr><tr><td>Backend Emergency</td><td>POST /api/health/emergency, GET /emergency-summary/:id</td><td>JWT / Break-Glass</td><td>SOS alert dispatch (SMS/Push/108), survival decryption &amp; live AI triage</td></tr><tr><td>Backend Clinical</td><td>GET /api/providers/*, POST /api/appointments, /content/*</td><td>JWT + Role RBAC</td><td>Doctor/hospital search, atomic slot booking &amp; medication reminders</td></tr><tr><td>Health-AI FastAPI</td><td>POST /predict, POST /classify, GET /federated/status</td><td>Internal REST</td><td>Sub-2 ms ML emergency risk scoring, tabular classification &amp; FL telemetry</td></tr><tr><td>HealthRecord.sol</td><td>registerPatient, addRecord, grantAccess, revokeAccess</td><td>onlyPatientOrAdmin</td><td>On-chain ownership binding, O(1) CID commitment &amp; time-bounded RBAC</td></tr><tr><td>HealthRecord.sol</td><td>authorizeEmergency, emergencyAccess, breakGlassAccess</td><td>Responder / Token</td><td>Dual pre-authorized &amp; Keccak-256 token break-glass with permanent audit</td></tr></tbody>
+              </table>
+            </div>
+            <h2 class="sec-heading">5.2 Production Cloud Deployment &amp; DevSecOps Hardening</h2><p>As documented in the production deployment pipeline (<code>guide.md</code>, <code>vercel.json</code>, <code>backend/railway.json</code>, <code>ai/railway.json</code>), CareVault is engineered for zero-downtime cloud hosting across four decoupled environments: (1) <b>Vercel Global CDN</b> serving the compiled React SPA; (2) <b>Railway Node.js Container</b> with a persistent <code>/data</code> volume and reverse-proxy IP awareness (<code>trust proxy</code>); (3) <b>Railway Python 3.11 Container</b> running CPU-optimized PyTorch to reduce container image footprint by &gt;1.8 GB; and (4) <b>Polygon Amoy Testnet</b> via Alchemy JSON-RPC.</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/diagrams/fig_5_1_deployment_topology.png" style="max-width:95%;" alt="Fig. 5.1: CareVault Production Multi-Cloud &amp; EVM Network Deployment Topology"/>
+              <div class="fig-caption">Fig. 5.1: CareVault Production Multi-Cloud &amp; EVM Network Deployment Topology</div>
+            </div>
+            <div class="page-break"></div><h2 class="sec-heading">5.3 Live Web Application Interface &amp; Operational Walkthrough</h2><p>Figures 5.2 through 5.10 present live Retina (2880 px) screenshots captured directly from the running CareVault full-stack application connected to the deployed <code>HealthRecord.sol</code> smart contract (<code>0x5FbDB2315678afecb367f032d93F642f64180aa3</code>), Node.js/Express gateway, and trained Health-AI FastAPI engine.</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/01_login_otp_auth.png" style="max-width:84%;" alt="Fig. 5.2: Passwordless Mobile OTP Verification Screen with Rate-Limited Session Onboarding"/>
+              <div class="fig-caption">Fig. 5.2: Passwordless Mobile OTP Verification Screen with Rate-Limited Session Onboarding</div>
+            </div>
+            
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/02_patient_dashboard_records.png" style="max-width:86%;" alt="Fig. 5.3: Patient Sovereignty Dashboard Showing Connected Web3 Wallet (0x7099...79C8), Emergency Contacts, and IPFS + SHA-256 Anchored Records"/>
+              <div class="fig-caption">Fig. 5.3: Patient Sovereignty Dashboard Showing Connected Web3 Wallet (0x7099...79C8), Emergency Contacts, and IPFS + SHA-256 Anchored Records</div>
+            </div>
+            <div class="page-break"></div>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/03_add_record_ai_triage.png" style="max-width:84%;" alt="Fig. 5.4: Live AI Triage &amp; Risk Assessment Banner (EMERGENCY · 100.0% Risk Score · CRITICAL · Trained ML Model) and On-Chain Doctor Consent Grant"/>
+              <div class="fig-caption">Fig. 5.4: Live AI Triage &amp; Risk Assessment Banner (EMERGENCY · 100.0% Risk Score · CRITICAL · Trained ML Model) and On-Chain Doctor Consent Grant</div>
+            </div>
+            
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/07_emergency_break_glass.png" style="max-width:82%;" alt="Fig. 5.5: Break-Glass Emergency Access Console Rendering Decrypted Survival Vitals, CRITICAL AI Stratification, and Automated Next-of-Kin / 108 Dispatch"/>
+              <div class="fig-caption">Fig. 5.5: Break-Glass Emergency Access Console Rendering Decrypted Survival Vitals, CRITICAL AI Stratification, and Automated Next-of-Kin / 108 Dispatch</div>
+            </div>
+            <div class="page-break"></div>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/08_doctor_dashboard.png" style="max-width:84%;" alt="Fig. 5.6: Verified Clinician Portal (Dr. Rajeshwar Sharma) Demonstrating Live On-Chain Smart Contract Verification ('✓ Access Granted') and Shared IPFS Records"/>
+              <div class="fig-caption">Fig. 5.6: Verified Clinician Portal (Dr. Rajeshwar Sharma) Demonstrating Live On-Chain Smart Contract Verification ('✓ Access Granted') and Shared IPFS Records</div>
+            </div>
+            
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/04_healthcare_discovery.png" style="max-width:82%;" alt="Fig. 5.7: Healthcare Discovery Directory with Multi-Specialty Filtering, Clinician Ratings, and Real-Time Consultation Time-Slot Chips"/>
+              <div class="fig-caption">Fig. 5.7: Healthcare Discovery Directory with Multi-Specialty Filtering, Clinician Ratings, and Real-Time Consultation Time-Slot Chips</div>
+            </div>
+            <div class="page-break"></div>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/05_appointments_scheduling.png" style="max-width:82%;" alt="Fig. 5.8: Atomic Appointment Booking Interface Preventing Double-Booking Alongside Confirmed Specialist Consultations"/>
+              <div class="fig-caption">Fig. 5.8: Atomic Appointment Booking Interface Preventing Double-Booking Alongside Confirmed Specialist Consultations</div>
+            </div>
+            
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/06_medication_reminders.png" style="max-width:84%;" alt="Fig. 5.9: Patient Medication Adherence Portal Tracking Daily Cardiovascular &amp; Metabolic Prescriptions"/>
+              <div class="fig-caption">Fig. 5.9: Patient Medication Adherence Portal Tracking Daily Cardiovascular &amp; Metabolic Prescriptions</div>
+            </div>
+            <div class="page-break"></div>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/screenshots/09_admin_dashboard.png" style="max-width:84%;" alt="Fig. 5.10: Hospital Administrator Governance Console Onboarding Verified Specialists and Tracking Institutional Directory Metrics (12 Doctors, 5 Hospitals)"/>
+              <div class="fig-caption">Fig. 5.10: Hospital Administrator Governance Console Onboarding Verified Specialists and Tracking Institutional Directory Metrics (12 Doctors, 5 Hospitals)</div>
+            </div>
+            <div class="page-break"></div><h1 class="chapter-heading">Chapter 6 : Empirical Result Analysis</h1><hr class="chapter-rule"/><p>All experimental evaluations were executed on the implemented CareVault + Health-AI codebase on macOS (Apple Silicon, Node.js v24.16.0, Hardhat EVM Solidity 0.8.24, Python 3.9 / FastAPI / Scikit-Learn / PyTorch). Rather than relying on theoretical estimates, every gas count, cryptographic throughput, classification score, federated convergence curve, and inference latency reported in this chapter was empirically measured across automated benchmark runs.</p><h2 class="sec-heading">6.1 Automated Test Suite &amp; Functional Security Verification</h2><p>Prior to performance profiling, the complete repository was verified across <b>57 automated unit and end-to-end integration tests</b> spanning Solidity smart contract execution, Express API controllers, cryptographic helpers, and AI modules—achieving a <b>100% pass rate (57/57 passing)</b>.</p>
+            <div class="table-wrap">
+              <div class="table-caption">Table 6.1: Automated Repository Test Suite Execution Summary</div>
+              <table class="report-table">
+                <thead><tr><th>Test Suite Layer</th><th>Framework &amp; Runner</th><th>Test Files / Suites</th><th>Assertions Passed</th><th>Execution Time</th><th>Status</th></tr></thead>
+                <tbody><tr><td>Smart Contract (HealthRecord.sol)</td><td>Hardhat + Mocha / Chai (Ethers v6)</td><td>1 Contract Suite</td><td>7 / 7 (100%)</td><td>0.675 s</td><td>PASS</td></tr><tr><td>Backend Unit &amp; Integration API</td><td>Jest + Supertest (--runInBand)</td><td>9 Test Suites (Unit + E2E)</td><td>40 / 40 (100%)</td><td>1.555 s</td><td>PASS</td></tr><tr><td>Health-AI &amp; Federated Modules</td><td>Pytest 8.4.2</td><td>4 AI Module Suites</td><td>10 / 10 (100%)</td><td>4.000 s</td><td>PASS</td></tr><tr><td>Total Verified Test Matrix</td><td>Full-Stack CI Pipeline</td><td>14 Test Suites</td><td>57 / 57 (100%)</td><td>6.230 s</td><td>PASS</td></tr></tbody>
+              </table>
+            </div>
+            
+            <div class="table-wrap">
+              <div class="table-caption">Table 6.2: Functional &amp; Adversarial Security Test Matrix (TC-01 – TC-08)</div>
+              <table class="report-table">
+                <thead><tr><th>Test ID</th><th>Module</th><th>Adversarial / Functional Scenario</th><th>Measured Empirical Outcome</th><th>Status</th></tr></thead>
+                <tbody><tr><td>TC-01</td><td>Blockchain RBAC</td><td>Unauthorized wallet invokes grantAccess() or duplicate registerPatient()</td><td>EVM reverts deterministically ('Not patient owner or admin' / 'Wallet already linked'); 0 state mutation</td><td>Pass</td></tr><tr><td>TC-02</td><td>Consent Lifecycle</td><td>Patient executes grantAccess() (277,149 gas) followed by revokeAccess() (238,509 gas)</td><td>hasAccess() transitions true → false in the exact revocation block; clinician access immediately blocked</td><td>Pass</td></tr><tr><td>TC-03</td><td>AES-256 / IPFS</td><td>Interceptor downloads raw pinned payload using exposed CID</td><td>Recovers only hex IV + AES-256-CBC ciphertext; 0 bytes of plaintext PHI leaked</td><td>Pass</td></tr><tr><td>TC-04</td><td>Tamper Detection</td><td>100 Monte Carlo single-nibble bit-flips injected into off-chain ciphertext</td><td>100 / 100 (100.0%) SHA-256 contentHash mismatches detected; 0% false negatives</td><td>Pass</td></tr><tr><td>TC-05</td><td>Responder Override</td><td>Pre-authorized responder invokes emergencyAccess(patientId, reason)</td><td>Access granted in 1.08 ms local EVM (169,450 gas); EmergencyAccessed &amp; AuditEntry recorded permanently</td><td>Pass</td></tr><tr><td>TC-06</td><td>Token Break-Glass</td><td>Unregistered ER medic invokes breakGlassAccess() with valid vs. wrong token</td><td>Valid Keccak-256 token succeeds (223,493 gas); wrong token reverts ('Invalid emergency token')</td><td>Pass</td></tr><tr><td>TC-07</td><td>Real-Time Triage AI</td><td>200 live abnormal &amp; normal vitals requests streamed to FastAPI POST /predict</td><td>Returns CRITICAL / EMERGENCY tier in 1.47 ms mean (1.77 ms p99), 113× faster than 200 ms SLA</td><td>Pass</td></tr><tr><td>TC-08</td><td>Federated + DP</td><td>15-round FedAvg + Gaussian DP across K = 5 hospital nodes (N = 8,000 train)</td><td>Global accuracy reaches 98.80% (+0.05% vs. centralized) &amp; 0.8455 weighted AUC with 0 raw PHI shared</td><td>Pass</td></tr></tbody>
+              </table>
+            </div>
+            <h2 class="sec-heading">6.2 Smart Contract EVM Gas Profiling &amp; O(1) Scaling Analysis</h2><p>Deploying <code>HealthRecord.sol</code> (14,970 bytes runtime bytecode) on Hardhat EVM consumed exactly <b>3,299,102 gas</b>. Table 6.3 details measured gas consumption across all contract operations alongside equivalent transaction costs on Ethereum Layer-1 Mainnet (15 Gwei, ETH = $2,500) versus Polygon PoS / Amoy Layer-2 (30 Gwei, POL = $0.40). Note that CareVault's contract writes both an indexed EVM <code>LOG</code> event and a queryable on-chain <code>AuditEntry</code> struct inside contract storage—providing on-chain smart contract auditability for less than <b>$0.006 per record</b> on Polygon L2.</p>
+            <div class="table-wrap">
+              <div class="table-caption">Table 6.3: Measured Smart Contract Gas Consumption &amp; L1 vs. Polygon L2 Transaction Cost</div>
+              <table class="report-table">
+                <thead><tr><th>Contract Operation</th><th>First-Call Gas</th><th>Steady-State Gas</th><th>Mean Gas</th><th>Local EVM Time</th><th>Eth L1 Cost ($)</th><th>Polygon L2 Cost ($)</th></tr></thead>
+                <tbody><tr><td>Contract Deployment (14,970 B)</td><td>3,299,102</td><td>—</td><td>3,299,102</td><td>24.04 ms</td><td>$123.7200</td><td>$0.039600</td></tr><tr><td>registerPatient(patientId)</td><td>207,639</td><td>210,439</td><td>210,159</td><td>1.47 ms</td><td>$7.8810</td><td>$0.002522</td></tr><tr><td>addRecord(id, cid, sha256)</td><td>466,493</td><td>472,093</td><td>471,160</td><td>1.56 ms</td><td>$17.6685</td><td>$0.005654</td></tr><tr><td>grantAccess(id, doc, exp)</td><td>305,599</td><td>273,988</td><td>277,149</td><td>1.76 ms</td><td>$10.3931</td><td>$0.003326</td></tr><tr><td>revokeAccess(id, doc)</td><td>238,509</td><td>238,509</td><td>238,509</td><td>1.65 ms</td><td>$8.9441</td><td>$0.002862</td></tr><tr><td>authorizeEmergency(id, resp)</td><td>260,426</td><td>260,426</td><td>260,426</td><td>1.61 ms</td><td>$9.7660</td><td>$0.003125</td></tr><tr><td>emergencyAccess(id, reason)</td><td>169,449</td><td>169,450</td><td>169,450</td><td>1.08 ms</td><td>$6.3544</td><td>$0.002033</td></tr><tr><td>setEmergencyToken(id, hash)</td><td>237,804</td><td>158,512</td><td>184,943</td><td>1.26 ms</td><td>$6.9354</td><td>$0.002219</td></tr><tr><td>breakGlassAccess(id, tok, rsn)</td><td>223,492</td><td>223,493</td><td>223,493</td><td>1.28 ms</td><td>$8.3810</td><td>$0.002682</td></tr><tr><td>deauthorizeEmergency(id, resp)</td><td>238,526</td><td>238,526</td><td>238,526</td><td>1.81 ms</td><td>$8.9447</td><td>$0.002862</td></tr></tbody>
+              </table>
+            </div>
+            <p>Crucially, across clinical payloads ranging from <b>10 KB</b> to <b>10 MB</b> (a 1,000× size increase), steady-state <code>addRecord()</code> gas remained <b>strictly invariant at exactly 472,093 gas</b> (0 gas variance from 100 KB to 10 MB), whereas naive EVM storage scales linearly from 6.42M gas (10 KB) to <b>6.55 billion gas</b> (10 MB)—confirming <b>Hypothesis H2</b> with a <b>1,388.2×</b> gas reduction at 1 MB and a <b>13,882.1×</b> reduction at 10 MB (Fig. 6.1).</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/charts/fig_6_1_gas_and_crypto_scaling.png" style="max-width:98%;" alt="Fig. 6.1: (a) Measured Smart Contract Function Gas Profile &amp; Polygon L2 Cost; (b) Constant O(1) CareVault Gas vs. Naive O(|m|) EVM Storage"/>
+              <div class="fig-caption">Fig. 6.1: (a) Measured Smart Contract Function Gas Profile &amp; Polygon L2 Cost; (b) Constant O(1) CareVault Gas vs. Naive O(|m|) EVM Storage</div>
+            </div>
+            <div class="page-break"></div><h2 class="sec-heading">6.3 Off-Chain AES-256 Cryptographic &amp; IPFS Pipeline Benchmarks</h2><p>Table 6.4 reports the measured off-chain cryptographic performance of <code>backend/utils/encrypt.js</code> (AES-256-CBC with random 128-bit IV + SHA-256 content fingerprinting + local CID generation) averaged across 30 runs per payload tier. For a standard <b>1 MB diagnostic PDF</b>, encryption completes in <b>1.947 ms</b> (<b>513.7 MB/s</b>), SHA-256 content hashing in <b>1.951 ms</b>, and decryption in <b>2.850 ms</b> (<b>351.0 MB/s</b>), with the entire off-chain pipeline finishing in <b>5.435 ms</b>—even a heavy <b>10 MB</b> radiological archive completes end-to-end off-chain processing in <b>53.56 ms</b>.</p>
+            <div class="table-wrap">
+              <div class="table-caption">Table 6.4: Off-Chain AES-256-CBC Encryption, SHA-256 Fingerprinting &amp; Pipeline Latency</div>
+              <table class="report-table">
+                <thead><tr><th>Payload Size</th><th>Ciphertext Size</th><th>Encrypt Mean (p95)</th><th>Decrypt Mean (p95)</th><th>SHA-256 Hash</th><th>Total Off-Chain</th><th>Encrypt Throughput</th></tr></thead>
+                <tbody><tr><td>1 KB</td><td>2.40 KB</td><td>0.049 ms (0.039)</td><td>0.039 ms (0.100)</td><td>0.009 ms</td><td>0.069 ms</td><td>22.6 MB/s</td></tr><tr><td>10 KB</td><td>20.83 KB</td><td>0.032 ms (0.047)</td><td>0.054 ms (0.050)</td><td>0.020 ms</td><td>0.070 ms</td><td>313.4 MB/s</td></tr><tr><td>100 KB</td><td>205.15 KB</td><td>0.237 ms (0.280)</td><td>0.284 ms (0.651)</td><td>0.199 ms</td><td>0.589 ms</td><td>412.4 MB/s</td></tr><tr><td>500 KB</td><td>1.02 MB</td><td>1.086 ms (1.398)</td><td>1.448 ms (2.161)</td><td>0.944 ms</td><td>2.782 ms</td><td>449.7 MB/s</td></tr><tr><td>1 MB</td><td>2.10 MB</td><td>1.947 ms (2.032)</td><td>2.850 ms (4.114)</td><td>1.951 ms</td><td>5.435 ms</td><td>513.7 MB/s</td></tr><tr><td>5 MB</td><td>10.49 MB</td><td>9.769 ms (10.865)</td><td>14.526 ms (20.196)</td><td>10.651 ms</td><td>28.332 ms</td><td>511.9 MB/s</td></tr><tr><td>10 MB</td><td>20.97 MB</td><td>18.163 ms (19.919)</td><td>27.490 ms (30.720)</td><td>19.913 ms</td><td>53.564 ms</td><td>550.6 MB/s</td></tr></tbody>
+              </table>
+            </div>
+            <h2 class="sec-heading">6.4 Health-AI Emergency Triage &amp; Tabular Classification Performance</h2><p>Models were trained and evaluated on the repository's 10,000-patient physiological dataset (<code>ai/data/medical_data_emergency.csv</code>; stratified 8,000 train / 2,000 test split across 11 features: age, weight, heart rate, systolic/diastolic BP, SpO<sub>2</sub>, temperature, respiration rate, pain level, consciousness score, and comorbidity count). Because acute emergencies represent a low-prevalence tail (~1.2% in unconditioned screening cohorts), Table 6.5 evaluates both the default <code>&tau; = 0.50</code> probability cutoff and the clinically calibrated <b>Youden's <i>J</i> triage operating threshold</b> maximizing emergency sensitivity + specificity.</p><p>Both ensemble models achieve exceptional rank discrimination—<b>Random Forest ROC-AUC = 0.9697</b> (98.95% overall accuracy, 5-fold CV 98.95% &plusmn; 0.09%) and <b>Gradient Boosting ROC-AUC = 0.9525</b> (98.95% accuracy, 5-fold CV 98.85% &plusmn; 0.14%), outperforming the heuristic Rule-Based Fallback (ROC-AUC = 0.9117). Critically, calibrating the clinical triage operating threshold via Youden's <i>J</i> elevates Emergency Recall (Sensitivity) from 33.33% to <b>91.67% (22/24 acute emergencies caught)</b> while maintaining <b>93.88% Specificity</b>! Feature importance analysis (Fig. 6.2b) identifies <b>Age (15.4%)</b>, <b>Pain Level (13.2%)</b>, <b>Heart Rate (12.9%)</b>, <b>Consciousness Score (12.1%)</b>, and <b>Diastolic BP (10.7%)</b> as the primary physiological drivers. Concurrently, the 4-tier <code>HealthDataClassifier</code> (LOW, MODERATE, HIGH, CRITICAL) achieved <b>99.40% multi-class accuracy</b> (weighted F1 = <b>0.9931</b>).</p>
+            <div class="table-wrap">
+              <div class="table-caption">Table 6.5: Health-AI Emergency Triage &amp; Multi-Tier Tabular Classification Metrics (N = 10,000)</div>
+              <table class="report-table">
+                <thead><tr><th>Model / Operating Mode</th><th>Accuracy</th><th>Sensitivity (Recall)</th><th>Specificity</th><th>Precision / F1</th><th>ROC-AUC</th><th>Confusion Matrix (TN / FP / FN / TP)</th></tr></thead>
+                <tbody><tr><td>Random Forest (Default τ = 0.50)</td><td>98.95%</td><td>20.83%</td><td>99.90%</td><td>71.43% / 0.3226</td><td>0.9697</td><td>1974 / 2 / 19 / 5</td></tr><tr><td>Gradient Boosting (Default τ = 0.50)</td><td>98.95%</td><td>33.33%</td><td>99.75%</td><td>61.54% / 0.4324</td><td>0.9525</td><td>1971 / 5 / 16 / 8</td></tr><tr><td>Rule-Based Triage Fallback</td><td>98.95%</td><td>12.50%</td><td>100.00%</td><td>100.0% / 0.2222</td><td>0.9117</td><td>1976 / 0 / 21 / 3</td></tr><tr><td>Gradient Boosting (F1-Calibrated τ = 0.075)</td><td>98.95%</td><td>41.67%</td><td>99.65%</td><td>58.82% / 0.4878</td><td>0.9525</td><td>1969 / 7 / 14 / 10</td></tr><tr><td>Random Forest (ER Triage Youden-J τ*)</td><td>93.00%</td><td>91.67%</td><td>93.02%</td><td>13.75% / 0.2391</td><td>0.9697</td><td>1838 / 138 / 2 / 22</td></tr><tr><td>Gradient Boosting (ER Triage Youden-J τ*)</td><td>93.85%</td><td>91.67%</td><td>93.88%</td><td>15.38% / 0.2635</td><td>0.9525</td><td>1855 / 121 / 2 / 22</td></tr><tr><td>Tabular 4-Tier Classifier (LOW–CRITICAL)</td><td>99.40%</td><td>—</td><td>—</td><td>Weighted F1: 0.9931</td><td>Macro F1: 0.6827</td><td>4-Class Stratified Test (N = 2,000)</td></tr></tbody>
+              </table>
+            </div>
+            
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/charts/fig_6_2_ai_emergency_roc_and_metrics.png" style="max-width:98%;" alt="Fig. 6.2: (a) Emergency Triage ROC Curves Highlighting the Calibrated 91.67% Sensitivity ER Operating Point; (b) Top Physiological Predictors"/>
+              <div class="fig-caption">Fig. 6.2: (a) Emergency Triage ROC Curves Highlighting the Calibrated 91.67% Sensitivity ER Operating Point; (b) Top Physiological Predictors</div>
+            </div>
+            <div class="page-break"></div><h2 class="sec-heading">6.5 Multi-Hospital Federated Learning (FedAvg) &amp; Differential Privacy Analysis</h2><p>To validate <b>Hypothesis H4</b>, the 8,000 training records were partitioned across <b><i>K</i> = 5 simulated hospital nodes</b> with heterogeneous patient volumes—Apollo Mumbai (2,500), Fortis Delhi (2,000), Manipal Bangalore (1,500), MIOT Chennai (1,200), and Yashoda Hyderabad (800)—and trained for <b>15 Federated Averaging rounds</b> (3 local epochs/round, L2 gradient clipping <i>C</i> = 1.0) against the 2,000-sample global test set under both standard BCE and class-weighted BCE regimes across four privacy budgets (&epsilon; = &infin;, 4.0, 2.0, 0.8; &delta; = 10<sup>&minus;5</sup>).</p>
+            <div class="table-wrap">
+              <div class="table-caption">Table 6.6: Multi-Hospital Federated Learning (K = 5 Nodes, 15 Rounds) vs. Centralized Baseline</div>
+              <table class="report-table">
+                <thead><tr><th>Training Regime</th><th>Privacy Budget (ε, δ)</th><th>Noise σ</th><th>Global Accuracy</th><th>Accuracy Δ vs. Central</th><th>Standard AUC</th><th>Weighted-Loss AUC</th><th>Raw PHI Shared</th></tr></thead>
+                <tbody><tr><td>Centralized Pooled Baseline</td><td>None (Violates Locality)</td><td>0.000</td><td>98.75%</td><td>Baseline (0.00%)</td><td>0.8933</td><td>0.9344</td><td>100% (8,000 rows)</td></tr><tr><td>FedAvg (5 Hospitals, No DP)</td><td>∞ (Weights Only)</td><td>0.000</td><td>98.80%</td><td>+0.05%</td><td>0.8271</td><td>0.8438</td><td>0% (0 bytes)</td></tr><tr><td>FedAvg + Low DP Noise</td><td>ε = 4.0, δ = 10⁻⁵</td><td>0.005 / 0.008</td><td>98.80%</td><td>+0.05%</td><td>0.8256</td><td>0.8439</td><td>0% (0 bytes)</td></tr><tr><td>FedAvg + Standard DP Noise</td><td>ε = 2.0, δ = 10⁻⁵</td><td>0.010 / 0.015</td><td>98.80%</td><td>+0.05%</td><td>0.8249</td><td>0.8455</td><td>0% (0 bytes)</td></tr><tr><td>FedAvg + Strict High DP Noise</td><td>ε = 0.8, δ = 10⁻⁵</td><td>0.025 / 0.035</td><td>98.80%</td><td>+0.05%</td><td>0.8200</td><td>0.8509</td><td>0% (0 bytes)</td></tr></tbody>
+              </table>
+            </div>
+            <p>As shown in Table 6.6 and Fig. 6.3, <code>FedAvg + DP</code> at &epsilon; = 2.0 achieves <b>98.80% global accuracy</b> (+0.05% vs. centralized pooled baseline, well within the 1%–3% target of Hypothesis H4) while improving weighted-loss ROC-AUC from 78.3% in Round 1 to <b>84.55%</b> by Round 15—withGaussian DP noise functioning as an implicit regularizer across skewed hospital shards and keeping <b>100% of raw patient records strictly on hospital premises</b>.</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/charts/fig_6_3_federated_dp_convergence.png" style="max-width:98%;" alt="Fig. 6.3: (a) 15-Round Multi-Hospital FedAvg + DP ROC-AUC Convergence (K = 5); (b) Privacy–Utility Parity Across Privacy Budgets"/>
+              <div class="fig-caption">Fig. 6.3: (a) 15-Round Multi-Hospital FedAvg + DP ROC-AUC Convergence (K = 5); (b) Privacy–Utility Parity Across Privacy Budgets</div>
+            </div>
+            <h2 class="sec-heading">6.6 End-to-End Inference Latency &amp; Consolidated Benchmark Summary</h2><p>Across 200 sequential live HTTP requests to FastAPI <code>POST /predict</code> backed by the trained ensemble model, CareVault achieved a mean inference latency of <b>1.47 ms &plusmn; 0.08 ms</b> (min <b>1.37 ms</b>, median p50 <b>1.45 ms</b>, p95 <b>1.64 ms</b>, p99 <b>1.77 ms</b>, max <b>1.89 ms</b>)—exceeding the &lt;200 ms acute trauma SLA by <b>113×</b> (Fig. 6.4b). Table 6.7 consolidates all final system benchmarks.</p>
+            <div class="fig-wrap">
+              <img src="file:///Users/macbook/CareVault/docs/report_assets/charts/fig_6_4_end_to_end_latency.png" style="max-width:98%;" alt="Fig. 6.4: (a) Off-Chain AES-256 &amp; SHA-256 Latency Scaling (1 KB–10 MB); (b) Live FastAPI /predict Latency Distribution vs. 200 ms Clinical SLA"/>
+              <div class="fig-caption">Fig. 6.4: (a) Off-Chain AES-256 &amp; SHA-256 Latency Scaling (1 KB–10 MB); (b) Live FastAPI /predict Latency Distribution vs. 200 ms Clinical SLA</div>
+            </div>
+            
+            <div class="table-wrap">
+              <div class="table-caption">Table 6.7: Consolidated System Performance &amp; Benchmark Summary (All Real Measured Values)</div>
+              <table class="report-table">
+                <thead><tr><th>Evaluation Metric</th><th>Component Evaluated</th><th>Target Benchmark</th><th>Measured Empirical Result</th></tr></thead>
+                <tbody><tr><td>Smart Contract Deployment Gas</td><td>HealthRecord.sol (Solidity 0.8.24, 14,970 B)</td><td>Standard EVM Block Fit</td><td>3,299,102 gas ($0.0396 on Polygon L2)</td></tr><tr><td>Average addRecord() Gas Cost</td><td>HealthRecord.sol (CID + SHA-256 + AuditEntry)</td><td>Constant O(1) Complexity</td><td>471,160 gas avg / 472,093 steady (0 variance 100 KB–10 MB; 13,882× &lt; naive @ 10 MB)</td></tr><tr><td>Emergency Override Gas Cost</td><td>emergencyAccess() / breakGlassAccess()</td><td>Low-Cost Atomic Audit</td><td>169,450 gas ($0.0020 L2) / 223,493 gas ($0.0027 L2)</td></tr><tr><td>AES-256 + IPFS Pipeline Latency</td><td>encrypt.js + ipfsClient.js (1 MB Clinical PDF)</td><td>&lt; 100 ms Off-Chain</td><td>1.95 ms encrypt (513.7 MB/s), 2.85 ms decrypt, 5.44 ms total local pipeline</td></tr><tr><td>Cryptographic Tamper Detection</td><td>SHA-256 contentHash vs. On-Chain Record</td><td>100% Integrity Detection</td><td>100 / 100 (100.0%) single-bit ciphertext modifications rejected</td></tr><tr><td>Emergency Triage Inference Latency</td><td>ai_server.py (FastAPI + Trained Ensemble)</td><td>&lt; 200 ms per Request</td><td>1.47 ms mean | 1.45 ms p50 | 1.64 ms p95 | 1.77 ms p99 (113× faster)</td></tr><tr><td>AI Emergency &amp; Tabular Accuracy</td><td>emergency_predictor.py / tabular_classifier.py</td><td>&gt; 90% Clinical Discrimination</td><td>98.95% Acc, 0.9697 ROC-AUC (91.67% calibrated ER recall); 99.40% 4-tier tabular acc</td></tr><tr><td>Federated vs. Centralized Delta</td><td>federated_learning.py (K = 5 Hospitals, DP ε = 2.0)</td><td>Within 1%–3% of Centralized</td><td>98.80% vs. 98.75% (+0.05% acc parity; 0.8455 AUC) with 100% PHI data locality</td></tr><tr><td>Automated Full-Stack Test Pass Rate</td><td>Hardhat + Jest/Supertest + Pytest</td><td>100% Regression Pass</td><td>57 / 57 tests passing across 14 suites in 6.23 s</td></tr></tbody>
+              </table>
+            </div>
+            <div class="page-break"></div><h1 class="chapter-heading">Chapter 7 : Limitations, Challenges &amp; Future Scope</h1><hr class="chapter-rule"/><h2 class="sec-heading">7.1 Current System Limitations</h2><ol><li><b>Layer-1 Gas Volatility vs. Layer-2 Finality:</b> As measured in Table 6.3, anchoring a record with full on-chain audit state costs $17.67 on Ethereum Layer-1 at 15 Gwei, making Layer-2 deployment (Polygon Amoy / Polygon PoS at $0.0057) essential for routine hospital throughput.</li><li><b>Pre-Authorization &amp; Seed Phrase Recovery UX:</b> Elderly or non-technical patients risk losing EOA private keys, and completely unonboarded trauma patients require institutional consortium fallback if neither a pre-authorized responder nor emergency token card is present.</li><li><b>External SMS &amp; IPFS Pinning Dependencies:</b> While <code>ipfsClient.js</code> and <code>otpService.js</code> provide resilient local fallbacks for development and demos, clinical production requires sustained SLA-backed Pinata/hospital IPFS clusters and licensed Twilio/MSG91 SMS gateways.</li></ol><h2 class="sec-heading">7.2 Future Enhancements</h2><ul><li><b>Multi-Sig Hospital Consortium Break-Glass (2-of-3 Quorum):</b> Extend <code>HealthRecord.sol</code> with threshold ECDSA / 2-of-3 senior physician multi-signature emergency approval for un-registered trauma arrivals.</li><li><b>Account Abstraction (ERC-4337) &amp; Biometric Passkeys:</b> Replace seed phrases with WebAuthn biometric smart-contract wallets supporting guardian-based social recovery and gas sponsorship (Paymasters).</li><li><b>Zero-Knowledge Proofs (zk-SNARKs):</b> Enable patients to prove selective clinical attributes (vaccination validity, fitness clearance, insurance eligibility) without disclosing underlying medical documents.</li><li><b>HL7 FHIR R4 &amp; India ABDM Health-ID Integration:</b> Add standardized FHIR resource mappers and Ayushman Bharat Health Account (ABHA) adapters [12] alongside continuous BLE smartwatch SpO<sub>2</sub>/ECG streaming into <code>health_agent.py</code>.</li></ul><h1 class="chapter-heading">Chapter 8 : Conclusion</h1><hr class="chapter-rule"/><p>CareVault and its integrated Health-AI engine empirically demonstrate that patient-sovereign cryptographic security, zero-delay emergency trauma usability, and collaborative clinical Artificial Intelligence can coexist within a single unified architecture. By combining off-chain AES-256-CBC encryption (513.7 MB/s) and IPFS content addressing with Solidity smart contracts on EVM/Polygon Layer-2, CareVault achieves 100% tamper detection at a strictly invariant 472,093-gas ($0.0057 L2) footprint—reducing on-chain gas by 13,882× for 10 MB diagnostic archives. Its dual responder-authorized and token-verified Break-Glass protocol resolves the emergency lockout flaw of first-generation blockchain EHRs in ~1.2 ms EVM execution while preserving an unforgeable HIPAA/DPDP-compliant audit trail. Simultaneously, the FastAPI Health-AI microservice delivers 0.9697 ROC-AUC emergency discrimination (91.67% calibrated trauma sensitivity) in 1.47 ms mean latency and 98.80% multi-hospital Federated Learning accuracy under (&epsilon; = 2.0, &delta; = 10<sup>&minus;5</sup>)-Differential Privacy without exposing a single byte of raw patient data.</p><h1 class="chapter-heading">Chapter 9 : References</h1><hr class="chapter-rule"/><ol><li>S. Nakamoto, "Bitcoin: A Peer-to-Peer Electronic Cash System," 2008. Available: https://bitcoin.org/bitcoin.pdf</li><li>G. Wood, "Ethereum: A Secure Decentralised Generalised Transaction Ledger," <i>Ethereum Project Yellow Paper</i>, EIP-150 rev., 2014. Available: https://ethereum.github.io/yellowpaper/paper.pdf</li><li>J. Benet, "IPFS - Content Addressed, Versioned, P2P File System," <i>arXiv preprint arXiv:1407.3561</i>, 2014. Available: https://arxiv.org/abs/1407.3561</li><li>B. McMahan, E. Moore, D. Ramage, S. Hampson, and B. A. y Arcas, "Communication-Efficient Learning of Deep Networks from Decentralized Data," in <i>Proc. 20th Int. Conf. Artificial Intelligence and Statistics (AISTATS)</i>, PMLR, vol. 54, 2017, pp. 1273–1282.</li><li>C. Dwork and A. Roth, "The Algorithmic Foundations of Differential Privacy," <i>Foundations and Trends in Theoretical Computer Science</i>, vol. 9, no. 3–4, pp. 211–407, 2014, doi: 10.1561/0400000042.</li><li>National Institute of Standards and Technology (NIST), "Announcing the Advanced Encryption Standard (AES)," <i>FIPS PUB 197</i>, U.S. Dept. of Commerce, Nov. 2001.</li><li>A. Azaria, A. Ekblaw, T. Vieira, and A. Lippman, "MedRec: Using Blockchain for Medical Data Access and Permission Management," in <i>Proc. 2nd Int. Conf. Open and Big Data (OBD)</i>, IEEE, 2016, pp. 25–30, doi: 10.1109/OBD.2016.11.</li><li>U.S. Department of Health and Human Services, "Health Insurance Portability and Accountability Act (HIPAA) Privacy and Security Rules," <i>45 CFR Parts 160 and 164</i>, 2013.</li><li>L. Breiman, "Random Forests," <i>Machine Learning</i>, vol. 45, no. 1, pp. 5–32, 2001, doi: 10.1023/A:1010933404324.</li><li>J. H. Friedman, "Greedy Function Approximation: A Gradient Boosting Machine," <i>Annals of Statistics</i>, vol. 29, no. 5, pp. 1189–1232, 2001.</li><li>J. Kanani, S. Nailwal, and A. Arjun, "Matic (Polygon) Whitepaper: Scalable and Instant Blockchain Transactions," Polygon Technology, 2021.</li><li>Ministry of Electronics and Information Technology (MeitY) &amp; National Health Authority (NHA), "Digital Personal Data Protection (DPDP) Act, 2023 &amp; Ayushman Bharat Digital Mission (ABDM) Health Data Management Policy," Govt. of India, 2023.</li></ol>
+</body>
+</html>

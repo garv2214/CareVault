@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 
-export default function Appointments({ user }) {
+export default function Appointments({ user, preselectedDoctorId = "", onClearPreselected }) {
   const [appointments, setAppointments] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [slots, setSlots] = useState([]);
@@ -12,9 +12,12 @@ export default function Appointments({ user }) {
   useEffect(() => {
     async function fetchAppointments() {
       try {
-        const params = user?.role === "doctor"
-          ? { doctorId: user.doctorId }
-          : { patientId: user.patientId };
+        const params =
+          user?.role === "admin"
+            ? {}
+            : user?.role === "doctor"
+              ? { doctorId: user.doctorId }
+              : { patientId: user.patientId };
         const res = await api.getAppointments(params);
         setAppointments(res.data || []);
       } catch (err) {
@@ -25,11 +28,23 @@ export default function Appointments({ user }) {
     api.getDoctors().then((r) => setDoctors(r.data || [])).catch(console.error);
   }, [user]);
 
+  useEffect(() => {
+    if (preselectedDoctorId && user?.role === "patient") {
+      setShowBook(true);
+      setBooking((prev) => ({ ...prev, doctorId: preselectedDoctorId, slotId: "" }));
+      loadSlots(preselectedDoctorId);
+      if (onClearPreselected) onClearPreselected();
+    }
+  }, [preselectedDoctorId, user?.role, onClearPreselected]);
+
   async function loadAppointments() {
     try {
-      const params = user?.role === "doctor"
-        ? { doctorId: user.doctorId }
-        : { patientId: user.patientId };
+      const params =
+        user?.role === "admin"
+          ? {}
+          : user?.role === "doctor"
+            ? { doctorId: user.doctorId }
+            : { patientId: user.patientId };
       const res = await api.getAppointments(params);
       setAppointments(res.data || []);
     } catch (err) {
@@ -112,7 +127,13 @@ export default function Appointments({ user }) {
       )}
 
       <div className="records-list">
-        <h3>{user.role === "doctor" ? "Your Schedule" : "My Appointments"}</h3>
+        <h3>
+          {user.role === "admin"
+            ? "All Appointments"
+            : user.role === "doctor"
+              ? "Your Schedule"
+              : "My Appointments"}
+        </h3>
         {appointments.length === 0 ? (
           <p className="empty-state">No appointments yet.</p>
         ) : (

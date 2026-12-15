@@ -1,5 +1,5 @@
 // frontend/src/services/api.js
-const API_BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
+const API_BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:5001/api";
 
 function getToken() {
   return localStorage.getItem("carevault_token");
@@ -56,6 +56,19 @@ export const api = {
   // Health Records
   getAllRecords: (patientId) => request(`/health${patientId ? `?patientId=${patientId}` : ""}`),
   addRecord: (patientId, recordData) => request("/health", { method: "POST", body: JSON.stringify({ patientId, recordData }) }),
+  extractRecord: async (file) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const headers = {};
+    const token = getToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(`${API_BASE_URL}/health/extract`, {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    return handleResponse(response);
+  },
   getEmergencySummary: (patientId) => request(`/health/emergency/${patientId}`),
   triggerEmergency: async (data) => {
     const startedAt = Date.now();

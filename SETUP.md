@@ -28,7 +28,7 @@ cd blockchain && npx hardhat run scripts/deploy.js --network localhost
 ```bash
 cd ai && pip install -r requirements.txt
 python3 ai_server.py
-# Runs on http://localhost:8000
+# Runs on http://localhost:8001
 ```
 
 ### Terminal 4: Backend
@@ -36,31 +36,32 @@ python3 ai_server.py
 cd backend && npm install
 # Create backend/.env (see below)
 node index.js
-# Runs on http://localhost:5000
+# Runs on http://localhost:5001 (5001 avoids macOS AirPlay collision on 5000)
 ```
 
 ### Terminal 5: Frontend
 ```bash
 cd frontend && npm install && npm start
-# Runs on http://localhost:3000
+# Runs on http://localhost:3001
 ```
 
 ## Environment Variables
 
 ### backend/.env
 ```
-PORT=5000
+PORT=5001
 ETH_RPC_URL=http://127.0.0.1:8545
 HEALTH_CONTRACT_ADDRESS=<from deploy output>
-DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d0ff2ffa8d012345c678d9cae9dfa4b7d5d98d12
+DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 AES_SECRET_KEY=01234567890123456789012345678901
-AI_SERVICE_URL=http://localhost:8000
+AI_SERVICE_URL=http://localhost:8001
 JWT_SECRET=carevault-dev-secret
 ```
 
 ### frontend/.env
 ```
-REACT_APP_API_URL=http://localhost:5000/api
+PORT=3001
+REACT_APP_API_URL=http://localhost:5001/api
 REACT_APP_CONTRACT_ADDRESS=<from deploy output>
 ```
 

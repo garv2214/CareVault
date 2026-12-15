@@ -4,7 +4,6 @@ import { api } from "../services/api";
 export default function Login({ onOtpSent }) {
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
-  const [devOtp, setDevOtp] = useState("");
 
   async function handleSendOtp(e) {
     e.preventDefault();
@@ -12,8 +11,8 @@ export default function Login({ onOtpSent }) {
     setLoading(true);
     try {
       const res = await api.sendOtp(phone);
-      if (res.devOtp) setDevOtp(res.devOtp);
-      onOtpSent(phone);
+      // devOtp is only returned by the backend in demo mode (local dev / OTP_DEMO_MODE=true)
+      onOtpSent(phone, res.devOtp || "");
     } catch (err) {
       alert("Failed to send OTP: " + err.message);
     } finally {
@@ -40,7 +39,6 @@ export default function Login({ onOtpSent }) {
           {loading ? "Sending..." : "Send OTP"}
         </button>
       </form>
-      {devOtp && <p className="dev-otp">Dev OTP: <strong>{devOtp}</strong></p>}
     </div>
   );
 }

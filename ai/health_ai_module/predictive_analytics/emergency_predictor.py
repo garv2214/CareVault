@@ -41,8 +41,10 @@ class EmergencyPredictor:
     def _extract_features(self, health_data: Dict) -> List[float]:
         """Extract features from health data."""
         bp = health_data.get('blood_pressure', '120/80')
-        systolic = int(bp.split('/')[0]) if isinstance(bp, str) else bp
-        diastolic = int(bp.split('/')[1]) if isinstance(bp, str) else bp
+        default_sys = int(bp.split('/')[0]) if isinstance(bp, str) and '/' in bp else 120
+        default_dia = int(bp.split('/')[1]) if isinstance(bp, str) and '/' in bp else 80
+        systolic = float(health_data.get('blood_pressure_systolic') or health_data.get('systolic_bp') or default_sys)
+        diastolic = float(health_data.get('blood_pressure_diastolic') or health_data.get('diastolic_bp') or default_dia)
         
         return [
             health_data.get('age', 40),

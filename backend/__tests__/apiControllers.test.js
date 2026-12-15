@@ -3,6 +3,7 @@ const { app } = require("../index");
 const { resetDb, getDb } = require("../db/database");
 const { createToken } = require("../middleware/auth");
 const { sendOTP } = require("../services/otpService");
+const { computeFallbackPrediction } = require("../controllers/aiController");
 
 describe("API Controllers & Route Tests", () => {
   let patientToken, doctorToken, adminToken;
@@ -70,11 +71,20 @@ describe("API Controllers & Route Tests", () => {
       expect(res.body.isNewUser).toBe(false);
     });
 
-    test("POST /api/auth/register registers new user and issues token", async () => {
+    test("POST /api/auth/register registers new user after OTP verification and issues token", async () => {
+      const newPhone = "9876543999";
+      sendOTP(newPhone);
+      const otp = getDb().otpStore[newPhone].otp;
+      const verifyRes = await request(app)
+        .post("/api/auth/verify-otp")
+        .send({ phone: newPhone, otp });
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.isNewUser).toBe(true);
+
       const res = await request(app)
         .post("/api/auth/register")
         .send({
-          phone: "9876543999",
+          phone: newPhone,
           name: "Newbie",
           role: "patient",
           city: "Delhi",
@@ -82,8 +92,37 @@ describe("API Controllers & Route Tests", () => {
 
       expect(res.status).toBe(201);
       expect(res.body.success).toBe(true);
-      expect(res.body.user.phone).toBe("9876543999");
+      expect(res.body.user.phone).toBe(newPhone);
       expect(res.body.token).toBeDefined();
+    });
+
+    test("POST /api/auth/register automatically adds new doctors to provider directory with slots", async () => {
+      const docPhone = "9876543888";
+      sendOTP(docPhone);
+      const otp = getDb().otpStore[docPhone].otp;
+      await request(app).post("/api/auth/verify-otp").send({ phone: docPhone, otp }).expect(200);
+
+      const regRes = await request(app)
+        .post("/api/auth/register")
+        .send({
+          phone: docPhone,
+          name: "Dr. Elena Vance",
+          role: "doctor",
+          city: "Pune",
+          specialty: "cardiology",
+        });
+
+      expect(regRes.status).toBe(201);
+      const createdDoctorId = regRes.body.user.doctorId;
+      expect(createdDoctorId).toBeDefined();
+
+      const docsRes = await request(app).get("/api/providers/doctors?city=Pune");
+      expect(docsRes.status).toBe(200);
+      expect(docsRes.body.data.some((d) => d.id === createdDoctorId && d.name === "Dr. Elena Vance")).toBe(true);
+
+      const slotsRes = await request(app).get(`/api/providers/slots?doctorId=${createdDoctorId}`);
+      expect(slotsRes.status).toBe(200);
+      expect(slotsRes.body.data.length).toBeGreaterThan(0);
     });
 
     test("GET /api/auth/profile returns authenticated user profile", async () => {
@@ -97,11 +136,12 @@ describe("API Controllers & Route Tests", () => {
   });
 
   describe("Provider Routes", () => {
-    test("GET /api/providers/doctors returns list of doctors", async () => {
+    test("GET /api/providers/doctors returns list of realistic seeded doctors", async () => {
       const res = await request(app).get("/api/providers/doctors");
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body.data)).toBe(true);
       expect(res.body.data.length).toBeGreaterThan(0);
+      expect(res.body.data.every((d) => !/^Dr\. [A-Za-z]+ [A-Z]\.$/.test(d.name))).toBe(true);
     });
 
     test("GET /api/providers/specialties returns specialties", async () => {
@@ -146,10 +186,11 @@ describe("API Controllers & Route Tests", () => {
       expect(bookRes.status).toBe(201);
       expect(bookRes.body.appointment.slotId).toBe(slot.id);
 
-      // Attempt double booking
+      // Attempt double booking by another authenticated patient
+      const otherPatientToken = createToken({ id: "user-patient-999", role: "patient", patientId: "patient-999" });
       const doubleBookRes = await request(app)
         .post("/api/appointments/book")
-        .set("Authorization", `Bearer ${patientToken}`)
+        .set("Authorization", `Bearer ${otherPatientToken}`)
         .send({
           doctorId: slot.doctorId,
           slotId: slot.id,
@@ -267,6 +308,25 @@ describe("API Controllers & Route Tests", () => {
       expect(res.body.success).toBe(true);
       expect(res.body.prediction).toBeDefined();
       expect(res.body.prediction.prediction).toBe("STABLE");
+    });
+
+    test("computeFallbackPrediction converts Fahrenheit (>80) to Celsius before applying fever threshold", () => {
+      const normalF = computeFallbackPrediction({
+        heart_rate: 76,
+        systolic_bp: 120,
+        oxygen_saturation: 98,
+        temperature: 98.6,
+      });
+      expect(normalF.risk_score).toBe(0);
+      expect(normalF.prediction).toBe("STABLE");
+
+      const feverF = computeFallbackPrediction({
+        heart_rate: 76,
+        systolic_bp: 120,
+        oxygen_saturation: 98,
+        temperature: 103.0,
+      });
+      expect(feverF.risk_score).toBeGreaterThan(0);
     });
   });
 });

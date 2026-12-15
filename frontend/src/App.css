@@ -529,12 +529,51 @@ body {
 }
 
 .dev-otp {
-  margin-top: 1rem;
-  padding: 0.75rem;
-  background: #fff3cd;
-  border-radius: 8px;
+  margin: 0 0 1.25rem;
+  padding: 1rem;
+  background: linear-gradient(135deg, #fff8e1, #ffecb3);
+  border: 1px dashed #f0b429;
+  border-radius: 12px;
   text-align: center;
   font-size: 0.9rem;
+  color: #5c4400;
+  animation: dev-otp-in 0.35s ease-out;
+}
+
+.dev-otp p {
+  margin: 0.5rem 0 0.25rem;
+}
+
+.dev-otp small {
+  color: #8a6d1a;
+}
+
+.dev-otp-badge {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: #f0b429;
+  color: #3d2e00;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.dev-otp-code {
+  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 1.6rem;
+  letter-spacing: 0.3em;
+  color: #333;
+}
+
+@keyframes dev-otp-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dev-otp { animation: none; }
 }
 
 .header-actions {
@@ -723,4 +762,311 @@ body {
   border: 2px solid #e0e0e0;
   border-radius: 8px;
   font-size: 1rem;
+}
+
+/* Patient ID copy row */
+.patient-id-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.patient-id-row .patient-id {
+  margin-bottom: 0;
+}
+
+.btn-copy {
+  padding: 0.3rem 0.75rem;
+  border: 1.5px solid #667eea;
+  background: white;
+  color: #667eea;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-copy:hover {
+  background: #667eea;
+  color: white;
+}
+
+.btn-copy.copied {
+  border-color: #28a745;
+  background: #28a745;
+  color: white;
+}
+
+/* Empty AI triage card */
+.risk-empty {
+  background: #eef2ff;
+  border-color: #a5b4fc;
+}
+
+.risk-empty h4 {
+  color: #3730a3;
+}
+
+/* Aligned Emergency Contacts form */
+.inline-contact-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 0.75rem;
+  align-items: stretch;
+}
+
+.inline-contact-form .form-group {
+  margin-bottom: 0;
+}
+
+.inline-contact-form .btn-contact-add {
+  height: 100%;
+  min-height: 46px;
+  padding: 0 1.5rem;
+  white-space: nowrap;
+}
+
+.contacts-list {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* Discover cards & modal */
+.doctor-card-actions {
+  margin-top: 0.75rem;
+}
+
+.doctor-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  z-index: 1100;
+}
+
+.article-modal {
+  background: white;
+  border-radius: 16px;
+  padding: 2rem;
+  max-width: 600px;
+  width: 100%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.article-modal h3 {
+  margin: 0.75rem 0 0.5rem;
+  color: #222;
+}
+
+.article-modal-summary {
+  color: #555;
+  font-weight: 500;
+  margin-bottom: 1rem;
+}
+
+.article-modal-body {
+  color: #333;
+  line-height: 1.65;
+  margin-bottom: 1.5rem;
+}
+
+/* Break-Glass banner & Audit Log */
+.break-glass-info {
+  background: #eef2ff;
+  border-left: 4px solid #667eea;
+  color: #2d3748;
+  padding: 1rem 1.25rem;
+  border-radius: 8px;
+  margin-bottom: 1.25rem;
+  line-height: 1.5;
+  font-size: 0.95rem;
+}
+
+.audit-log-section {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 2px solid #f0f0f0;
+}
+
+.audit-log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.audit-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.audit-item {
+  background: #f8f9fa;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.9rem 1.1rem;
+}
+
+.audit-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.audit-badge {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 4px;
+  background: #667eea;
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.audit-badge-danger {
+  background: #e74c3c;
+}
+
+.audit-detail {
+  margin: 0.25rem 0;
+  color: #333;
+}
+
+/* Inline wallet / access prompt */
+.inline-error-banner {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  background: #fff3cd;
+  border: 1.5px solid #ffc107;
+  color: #7c5600;
+  font-weight: 500;
+}
+
+@media (max-width: 768px) {
+  .inline-contact-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Medical Record File Upload & Auto-Fill */
+.upload-extract-box {
+  background: white;
+  border: 2px dashed #c7d2fe;
+  border-radius: 12px;
+  padding: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.upload-extract-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.upload-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.9rem 1rem;
+  border-radius: 8px;
+  background: #f5f7ff;
+  border: 1.5px solid #a5b4fc;
+  color: #4338ca;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  text-align: center;
+}
+
+.upload-dropzone:hover {
+  background: #eef2ff;
+  border-color: #667eea;
+}
+
+.upload-dropzone input[type="file"] {
+  display: none;
+}
+
+.extraction-summary {
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid #e5e7eb;
+}
+
+.extraction-doc-type {
+  margin-bottom: 0.5rem;
+  color: #333;
+}
+
+.recognized-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.recognized-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #555;
+}
+
+.recognized-chip {
+  background: #d4edda;
+  color: #155724;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.extraction-warnings {
+  margin-top: 0.75rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  background: #fff3cd;
+  border: 1px solid #ffc107;
+  color: #7c5600;
+  font-size: 0.9rem;
+}
+
+.raw-text-toggle {
+  margin-top: 0.75rem;
+}
+
+.raw-text-preview {
+  margin-top: 0.6rem;
+  background: #f8f9fa;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.85rem;
+  font-size: 0.85rem;
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
 }

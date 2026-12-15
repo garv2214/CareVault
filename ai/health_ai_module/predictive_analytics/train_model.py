@@ -9,7 +9,7 @@ from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
 # XGBoost is optional; importing it may fail if native OpenMP libraries are missing.
 # We'll try to load it later in a guarded block.
 from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import train_test_split, cross_val_predict
+from sklearn.model_selection import train_test_split, cross_val_score
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
 from sklearn.inspection import permutation_importance
 import joblib
@@ -37,7 +37,7 @@ class EmergencyModelTrainer:
         self.models = {}
         self.results = {}
     
-    def load_data(self, csv_path='data/medical_data_emergency.csv'):
+    def load_data(self, csv_path='data/medical_emergency_dataset.csv'):
         """Load and preprocess dataset."""
         print(f"\n📂 Loading dataset from {csv_path}")
         
@@ -95,6 +95,8 @@ class EmergencyModelTrainer:
         }
         
         if XGB_AVAILABLE:
+            # XGBoost has no class_weight param; use scale_pos_weight instead
+            pos_weight = (y == 0).sum() / max((y == 1).sum(), 1)
             models['XGBoost'] = XGBClassifier(
                 n_estimators=200,
                 max_depth=6,
@@ -102,7 +104,7 @@ class EmergencyModelTrainer:
                 min_child_weight=3,
                 subsample=0.8,
                 colsample_bytree=0.8,
-                class_weight='balanced',
+                scale_pos_weight=pos_weight,
                 random_state=42,
                 n_jobs=-1
             )
@@ -149,16 +151,14 @@ class EmergencyModelTrainer:
         X_scaled = self.scaler.fit_transform(X)
         model = self.models[model_name]
         
-        # Cross-validation
-        cv_scores = cross_val_predict(model, X_scaled, y, cv=5)
+        # Cross-validation (per-fold scores for real mean/std)
+        cv_accuracy = cross_val_score(model, X_scaled, y, cv=5, scoring='accuracy')
+        cv_f1 = cross_val_score(model, X_scaled, y, cv=5, scoring='f1')
         
-        cv_accuracy = accuracy_score(y, cv_scores)
-        cv_f1 = f1_score(y, cv_scores)
+        print(f"    ✅ CV Accuracy: {cv_accuracy.mean():.4f} ± {cv_accuracy.std():.4f}")
+        print(f"    ✅ CV F1-Score: {cv_f1.mean():.4f}")
         
-        print(f"    ✅ CV Accuracy: {cv_accuracy:.4f} ± {np.std(cv_accuracy):.4f}")
-        print(f"    ✅ CV F1-Score: {cv_f1:.4f}")
-        
-        return cv_accuracy, cv_f1
+        return cv_accuracy.mean(), cv_f1.mean()
     
     def analyze_importance(self, X_test, y_test, model_name):
         """Feature importance analysis."""
@@ -175,7 +175,9 @@ class EmergencyModelTrainer:
         if hasattr(model, 'feature_importances_'):
             importance = model.feature_importances_
         else:
-            importance = permutation_importance(model, X_test, y_test)
+            importance = permutation_importance(
+                model, X_test, y_test, n_repeats=10, random_state=42
+            ).importances_mean
         
         # Sort by importance
         importance_df = pd.DataFrame({
@@ -191,7 +193,7 @@ class EmergencyModelTrainer:
     def save_model(self, path='models/emergency_model.pkl'):
         """Save trained models."""
         import os
-        os.makedirs('models', exist_ok=True)
+        os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
         
         joblib.dump({
             'models': self.models,
@@ -241,6 +243,8 @@ class EmergencyModelTrainer:
         
         print(report)
         
+        import os
+        os.makedirs('models', exist_ok=True)
         with open('models/training_report.txt', 'w') as f:
             f.write(report)
 

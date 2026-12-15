@@ -15,6 +15,23 @@ export default function WalletConnect({ onConnect, onDisconnect }) {
     }
   }, [onDisconnect]);
 
+  const hydrateWallet = useCallback(async (rawAddress) => {
+    const acc = ethers.getAddress(rawAddress);
+    setAccount(acc);
+
+    const ethProvider = new ethers.BrowserProvider(window.ethereum);
+    const signerObj = await ethProvider.getSigner();
+
+    let contractInstance = null;
+    if (CONTRACT_ADDRESS) {
+      contractInstance = new ethers.Contract(CONTRACT_ADDRESS, HealthRecordABI.abi, signerObj);
+    }
+
+    if (onConnect) {
+      onConnect({ account: acc, signer: signerObj, contract: contractInstance, provider: ethProvider });
+    }
+  }, [onConnect]);
+
   const connectWallet = useCallback(async () => {
     if (!window.ethereum) {
       alert("MetaMask not detected. Please install MetaMask.");
@@ -23,57 +40,60 @@ export default function WalletConnect({ onConnect, onDisconnect }) {
 
     try {
       const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
-      const acc = ethers.getAddress(accounts[0]);
-      setAccount(acc);
-
-      const ethProvider = new ethers.BrowserProvider(window.ethereum);
-      const signerObj = await ethProvider.getSigner();
-
-      let contractInstance = null;
-      if (CONTRACT_ADDRESS) {
-        contractInstance = new ethers.Contract(CONTRACT_ADDRESS, HealthRecordABI.abi, signerObj);
-      }
-
-      if (onConnect) {
-        onConnect({ account: acc, signer: signerObj, contract: contractInstance, provider: ethProvider });
+      if (accounts.length > 0) {
+        await hydrateWallet(accounts[0]);
       }
     } catch (err) {
       console.error("Connect error:", err);
       alert("Failed to connect wallet: " + err.message);
     }
-  }, [onConnect]);
+  }, [hydrateWallet]);
 
   const checkConnection = useCallback(async () => {
     if (window.ethereum) {
       try {
         const accounts = await window.ethereum.request({ method: "eth_accounts" });
         if (accounts.length > 0) {
-          await connectWallet();
+          await hydrateWallet(accounts[0]);
         }
       } catch (err) {
         console.error("Check connection error:", err);
       }
     }
-  }, [connectWallet]);
+  }, [hydrateWallet]);
 
   useEffect(() => {
-    if (typeof window.ethereum !== "undefined") {
-      window.ethereum.on("accountsChanged", (accounts) => {
-        if (accounts.length > 0) {
-          setAccount(ethers.getAddress(accounts[0]));
-        } else {
-          handleDisconnect();
+    if (typeof window.ethereum === "undefined") return undefined;
+
+    const handleAccountsChanged = async (accounts) => {
+      if (accounts.length > 0) {
+        try {
+          await hydrateWallet(accounts[0]);
+        } catch (err) {
+          console.error("Account refresh error:", err);
         }
-      });
+      } else {
+        handleDisconnect();
+      }
+    };
 
-      window.ethereum.on("chainChanged", () => {
-        window.location.reload();
-      });
+    const handleChainChanged = () => {
+      window.location.reload();
+    };
 
-      // Check if already connected
-      checkConnection();
-    }
-  }, [checkConnection, handleDisconnect]);
+    window.ethereum.on("accountsChanged", handleAccountsChanged);
+    window.ethereum.on("chainChanged", handleChainChanged);
+
+    // Check if already connected
+    checkConnection();
+
+    return () => {
+      if (window.ethereum?.removeListener) {
+        window.ethereum.removeListener("accountsChanged", handleAccountsChanged);
+        window.ethereum.removeListener("chainChanged", handleChainChanged);
+      }
+    };
+  }, [checkConnection, handleDisconnect, hydrateWallet]);
 
   return (
     <div className="wallet-connect">

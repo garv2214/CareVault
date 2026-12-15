@@ -7,7 +7,7 @@ import sys
 import logging
 from typing import Dict, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
@@ -21,6 +21,10 @@ from health_ai_module.federated_learning.federated_learning import FederatedTrai
 from health_ai_module.federated_learning.node_manager import NodeManager
 from health_ai_module.ai_agents.health_agent import HealthAIAgent
 from health_ai_module.utils.data_preprocessor import DataPreprocessor
+from health_ai_module.utils.record_extractor import (
+    extract_record_from_bytes,
+    is_tesseract_available,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -34,6 +38,11 @@ federated_trainer: Optional[FederatedTrainer] = None
 node_manager: Optional[NodeManager] = None
 health_agent: Optional[HealthAIAgent] = None
 preprocessor = DataPreprocessor()
+
+
+def _port() -> int:
+    # Railway/Render inject PORT; AI_PORT kept for local backwards compatibility
+    return int(os.environ.get("PORT") or os.environ.get("AI_PORT") or 8001)
 
 
 class VitalsInput(BaseModel):
@@ -73,7 +82,7 @@ async def startup():
     classifier = HealthDataClassifier(use_tabpfn=True)
     federated_trainer = FederatedTrainer()
     node_manager = NodeManager()
-    health_agent = HealthAIAgent(ai_service_url="http://localhost:8000")
+    health_agent = HealthAIAgent(ai_service_url=f"http://localhost:{_port()}")
     logger.info("✅ AI modules initialized")
 
 
@@ -84,7 +93,28 @@ async def root():
 
 @app.get("/health")
 async def health():
-    return {"status": "healthy", "model_trained": getattr(predictor, 'is_trained', False)}
+    return {
+        "status": "healthy",
+        "model_trained": getattr(predictor, 'is_trained', False),
+        "ocr_available": is_tesseract_available(),
+    }
+
+
+@app.post("/extract-record")
+async def extract_record(file: UploadFile = File(...)):
+    try:
+        content = await file.read()
+        result = extract_record_from_bytes(
+            content,
+            filename=file.filename,
+            content_type=file.content_type,
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Record extraction error: {e}")
+        raise HTTPException(status_code=500, detail="Failed to extract medical record")
 
 
 @app.post("/predict")
@@ -174,5 +204,5 @@ def _rule_based_predict(data: Dict) -> Dict:
 
 
 if __name__ == "__main__":
-    port = int(os.environ.get("AI_PORT", 8000))
+    port = _port()
     uvicorn.run("ai_server:app", host="0.0.0.0", port=port, reload=False)

@@ -1,0 +1,200 @@
+{
+  "compiler": "Solidity 0.8.24 (Hardhat EVM, chainId 31337 / Polygon Amoy 80002 compatible)",
+  "contractName": "HealthRecord.sol",
+  "deployment": {
+    "gasUsed": 3299102,
+    "bytecodeBytes": 14970,
+    "latencyMs": 24.04
+  },
+  "functions": {
+    "registerPatient": {
+      "runs": 10,
+      "avgGas": 210159,
+      "minGas": 207639,
+      "maxGas": 210439,
+      "firstCallGas": 207639,
+      "steadyStateGas": 210439,
+      "avgLatencyMs": 1.47
+    },
+    "addRecord": {
+      "runs": 6,
+      "avgGas": 471160,
+      "minGas": 466493,
+      "maxGas": 472093,
+      "firstCallGas": 466493,
+      "steadyStateGas": 472093,
+      "avgLatencyMs": 1.56
+    },
+    "grantAccess": {
+      "runs": 10,
+      "avgGas": 277149,
+      "minGas": 248699,
+      "maxGas": 305599,
+      "firstCallGas": 305599,
+      "steadyStateGas": 273988,
+      "avgLatencyMs": 1.76
+    },
+    "revokeAccess": {
+      "runs": 5,
+      "avgGas": 238509,
+      "minGas": 238509,
+      "maxGas": 238509,
+      "firstCallGas": 238509,
+      "steadyStateGas": 238509,
+      "avgLatencyMs": 1.65
+    },
+    "authorizeEmergency": {
+      "runs": 5,
+      "avgGas": 260426,
+      "minGas": 260426,
+      "maxGas": 260426,
+      "firstCallGas": 260426,
+      "steadyStateGas": 260426,
+      "avgLatencyMs": 1.61
+    },
+    "emergencyAccess": {
+      "runs": 10,
+      "avgGas": 169450,
+      "minGas": 169449,
+      "maxGas": 169461,
+      "firstCallGas": 169449,
+      "steadyStateGas": 169450,
+      "avgLatencyMs": 1.08
+    },
+    "setEmergencyToken": {
+      "runs": 3,
+      "avgGas": 184943,
+      "minGas": 158512,
+      "maxGas": 237804,
+      "firstCallGas": 237804,
+      "steadyStateGas": 158512,
+      "avgLatencyMs": 1.26
+    },
+    "breakGlassAccess": {
+      "runs": 10,
+      "avgGas": 223493,
+      "minGas": 223492,
+      "maxGas": 223504,
+      "firstCallGas": 223492,
+      "steadyStateGas": 223493,
+      "avgLatencyMs": 1.28
+    },
+    "deauthorizeEmergency": {
+      "runs": 5,
+      "avgGas": 238526,
+      "minGas": 238526,
+      "maxGas": 238526,
+      "firstCallGas": 238526,
+      "steadyStateGas": 238526,
+      "avgLatencyMs": 1.81
+    }
+  },
+  "payloadScaling": [
+    {
+      "fileSizeKB": 10,
+      "fileSizeLabel": "10 KB",
+      "cidLengthBytes": 46,
+      "careVaultGas": 466493,
+      "naiveOnChainGas": 6421000,
+      "gasReductionFactor": 13.8,
+      "txLatencyMs": 1.38
+    },
+    {
+      "fileSizeKB": 100,
+      "fileSizeLabel": "100 KB",
+      "cidLengthBytes": 46,
+      "careVaultGas": 472093,
+      "naiveOnChainGas": 64021000,
+      "gasReductionFactor": 135.6,
+      "txLatencyMs": 1.31
+    },
+    {
+      "fileSizeKB": 500,
+      "fileSizeLabel": "500 KB",
+      "cidLengthBytes": 46,
+      "careVaultGas": 472093,
+      "naiveOnChainGas": 320021000,
+      "gasReductionFactor": 677.9,
+      "txLatencyMs": 1.27
+    },
+    {
+      "fileSizeKB": 1024,
+      "fileSizeLabel": "1 MB",
+      "cidLengthBytes": 46,
+      "careVaultGas": 472093,
+      "naiveOnChainGas": 655381000,
+      "gasReductionFactor": 1388.2,
+      "txLatencyMs": 1.44
+    },
+    {
+      "fileSizeKB": 5120,
+      "fileSizeLabel": "5 MB",
+      "cidLengthBytes": 46,
+      "careVaultGas": 472093,
+      "naiveOnChainGas": 3276821000,
+      "gasReductionFactor": 6941,
+      "txLatencyMs": 1.92
+    },
+    {
+      "fileSizeKB": 10240,
+      "fileSizeLabel": "10 MB",
+      "cidLengthBytes": 46,
+      "careVaultGas": 472093,
+      "naiveOnChainGas": 6553621000,
+      "gasReductionFactor": 13882.1,
+      "txLatencyMs": 2.06
+    }
+  ],
+  "costComparison": {
+    "registerPatient": {
+      "avgGas": 210159,
+      "ethL1USD": 7.881,
+      "polygonL2USD": 0.002522
+    },
+    "addRecord": {
+      "avgGas": 471160,
+      "ethL1USD": 17.6685,
+      "polygonL2USD": 0.005654
+    },
+    "grantAccess": {
+      "avgGas": 277149,
+      "ethL1USD": 10.3931,
+      "polygonL2USD": 0.003326
+    },
+    "revokeAccess": {
+      "avgGas": 238509,
+      "ethL1USD": 8.9441,
+      "polygonL2USD": 0.002862
+    },
+    "authorizeEmergency": {
+      "avgGas": 260426,
+      "ethL1USD": 9.766,
+      "polygonL2USD": 0.003125
+    },
+    "emergencyAccess": {
+      "avgGas": 169450,
+      "ethL1USD": 6.3544,
+      "polygonL2USD": 0.002033
+    },
+    "setEmergencyToken": {
+      "avgGas": 184943,
+      "ethL1USD": 6.9354,
+      "polygonL2USD": 0.002219
+    },
+    "breakGlassAccess": {
+      "avgGas": 223493,
+      "ethL1USD": 8.381,
+      "polygonL2USD": 0.002682
+    },
+    "deauthorizeEmergency": {
+      "avgGas": 238526,
+      "ethL1USD": 8.9447,
+      "polygonL2USD": 0.002862
+    },
+    "deployContract": {
+      "avgGas": 3299102,
+      "ethL1USD": 123.72,
+      "polygonL2USD": 0.0396
+    }
+  }
+}

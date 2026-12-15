@@ -1,7 +1,16 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
-const DB_PATH = path.join(__dirname, "carevault.json");
+// In production, point DB_PATH at a persistent volume (e.g. /data/carevault.json),
+// otherwise data is lost on every redeploy.
+// Under Jest (NODE_ENV=test) we NEVER touch the real dev database: resetDb() in the
+// test suites would otherwise wipe every user and record in backend/db/carevault.json.
+const DB_PATH = process.env.DB_PATH || (
+  process.env.NODE_ENV === "test"
+    ? path.join(os.tmpdir(), `carevault-test-${process.pid}.json`)
+    : path.join(__dirname, "carevault.json")
+);
 
 const DEFAULT_DATA = {
   users: [],
@@ -44,32 +53,79 @@ const DEFAULT_DATA = {
   ],
   emergencyContacts: [],
   notifications: [],
+  auditLog: [],
+  accessGrants: [],       // local mirror of on-chain grants (for UI listing)
+  emergencyRequests: [],  // break-glass requests awaiting / completed MFA
+  doseLogs: [],           // medication adherence log
+  vitalsReadings: [],     // IoT / wearable telemetry
   otpStore: {},
+  verifiedPhones: {},
   sessions: {},
 };
 
 let data = null;
 
-function load() {
-  try {
-    if (fs.existsSync(DB_PATH)) {
-      const raw = fs.readFileSync(DB_PATH, "utf8");
-      data = { ...DEFAULT_DATA, ...JSON.parse(raw) };
-    } else {
-      data = JSON.parse(JSON.stringify(DEFAULT_DATA));
-      seedDoctors();
-      save();
+const SEEDED_DOCTOR_NAMES = [
+  "Dr. Ananya Sharma",
+  "Dr. Rohan Patel",
+  "Dr. Vikram Kumar",
+  "Dr. Meera Singh",
+  "Dr. Arjun Reddy",
+  "Dr. Priya Nair",
+  "Dr. Siddharth Mehta",
+  "Dr. Kavita Joshi",
+  "Dr. Rajesh Iyer",
+  "Dr. Sneha Kulkarni",
+  "Dr. Aditya Verma",
+  "Dr. Divya Menon",
+];
+
+function upgradePlaceholderDoctorNames() {
+  if (!data || !Array.isArray(data.doctors)) return 0;
+  let updated = 0;
+  const placeholderRe = /^Dr\. [A-Za-z]+ [A-Z]\.$/;
+  for (const doc of data.doctors) {
+    const match = /^doc-(\d{3})$/.exec(doc.id);
+    if (match && placeholderRe.test(doc.name)) {
+      const idx = parseInt(match[1], 10) - 1;
+      if (idx >= 0 && idx < SEEDED_DOCTOR_NAMES.length) {
+        doc.name = SEEDED_DOCTOR_NAMES[idx];
+        updated++;
+      }
     }
-  } catch (e) {
-    data = JSON.parse(JSON.stringify(DEFAULT_DATA));
-    seedDoctors();
-    save();
   }
+  if (updated > 0) save();
+  return updated;
+}
+
+function load() {
+  if (fs.existsSync(DB_PATH)) {
+    let parsed;
+    try {
+      parsed = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
+    } catch (e) {
+      // Never silently overwrite a corrupt DB with an empty one — keep a copy first.
+      const corruptCopy = `${DB_PATH}.corrupt-${Date.now()}`;
+      fs.copyFileSync(DB_PATH, corruptCopy);
+      console.error(`❌ Could not parse ${DB_PATH} (${e.message}). Copied to ${corruptCopy}; starting fresh.`);
+      parsed = null;
+    }
+    if (parsed) {
+      data = { ...JSON.parse(JSON.stringify(DEFAULT_DATA)), ...parsed };
+      upgradePlaceholderDoctorNames();
+      replenishSlots();
+      return data;
+    }
+  }
+  data = JSON.parse(JSON.stringify(DEFAULT_DATA));
+  seedDoctors();
+  save();
   return data;
 }
 
 function save() {
   if (!data) return;
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   try {
     const tempPath = `${DB_PATH}.tmp.${Date.now()}`;
     fs.writeFileSync(tempPath, JSON.stringify(data, null, 2));
@@ -104,7 +160,7 @@ function seedDoctors() {
     const doctorId = `doc-${String(i).padStart(3, "0")}`;
     data.doctors.push({
       id: doctorId,
-      name: `Dr. ${["Sharma", "Patel", "Kumar", "Singh", "Reddy", "Nair"][i % 6]} ${String.fromCharCode(65 + (i % 26))}.`,
+      name: SEEDED_DOCTOR_NAMES[i - 1] || `Dr. Specialist ${i}`,
       specialty: spec.id,
       specialtyName: spec.name,
       city,
@@ -134,13 +190,42 @@ function seedDoctors() {
   }
 }
 
+const DEFAULT_SLOT_TIMES = ["09:00", "10:00", "11:00", "14:00", "15:00", "16:00"];
+
+/**
+ * Seeded slots used to be generated once (for 7 days from DB creation), so after a
+ * week no doctor was bookable. Top up every directory doctor to 7 days ahead.
+ * Returns the number of slots created.
+ */
+function replenishSlots(days = 7) {
+  if (!data) return 0;
+  let created = 0;
+  const existing = new Set(data.timeSlots.map((s) => s.id));
+  for (const doctor of data.doctors) {
+    for (let d = 0; d < days; d++) {
+      const date = new Date();
+      date.setDate(date.getDate() + d);
+      const dateStr = date.toISOString().split("T")[0];
+      for (const time of DEFAULT_SLOT_TIMES) {
+        const id = `slot-${doctor.id}-${dateStr}-${time}`;
+        if (existing.has(id)) continue;
+        data.timeSlots.push({ id, doctorId: doctor.id, date: dateStr, time, available: true, bookedBy: null });
+        existing.add(id);
+        created++;
+      }
+    }
+  }
+  if (created > 0) save();
+  return created;
+}
+
 function getDb() {
   if (!data) load();
   return data;
 }
 
 function generateId(prefix) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}-${Date.now()}-${require("crypto").randomBytes(4).toString("hex")}`;
 }
 
-module.exports = { load, save, resetDb, getDb, generateId, DB_PATH };
+module.exports = { load, save, resetDb, getDb, generateId, replenishSlots, DB_PATH };

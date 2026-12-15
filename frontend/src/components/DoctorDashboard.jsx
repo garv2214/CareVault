@@ -5,6 +5,8 @@ export default function DoctorDashboard({ user, wallet }) {
   const [records, setRecords] = useState([]);
   const [patientId, setPatientId] = useState("");
   const [accessGranted, setAccessGranted] = useState(false);
+  const [accessChecked, setAccessChecked] = useState(false);
+  const [accessError, setAccessError] = useState("");
   const [schedule, setSchedule] = useState(null);
   const contract = wallet?.contract;
 
@@ -32,13 +34,27 @@ export default function DoctorDashboard({ user, wallet }) {
   }
 
   async function checkAccess() {
-    if (!contract || !patientId || !wallet?.account) return;
+    setAccessError("");
+    if (!patientId.trim()) {
+      setAccessError("Enter a Patient ID to check access.");
+      return;
+    }
+    if (!wallet?.account) {
+      setAccessError("Please connect your MetaMask wallet first to verify on-chain patient access.");
+      return;
+    }
+    if (!contract) {
+      setAccessError("Smart contract is not configured. Check REACT_APP_CONTRACT_ADDRESS and reconnect your wallet.");
+      return;
+    }
     try {
-      const has = await contract.hasAccess(patientId, wallet.account);
+      const has = await contract.hasAccess(patientId.trim(), wallet.account);
       setAccessGranted(has);
+      setAccessChecked(true);
       if (has) loadRecords();
     } catch (err) {
       console.error(err);
+      setAccessError(`Failed to verify on-chain access: ${err.message}`);
     }
   }
 
@@ -75,11 +91,24 @@ export default function DoctorDashboard({ user, wallet }) {
         <div className="form-group">
           <label>Patient ID</label>
           <div className="input-group">
-            <input value={patientId} onChange={(e) => setPatientId(e.target.value)} placeholder="Enter patient ID" />
+            <input
+              value={patientId}
+              onChange={(e) => {
+                setPatientId(e.target.value);
+                setAccessChecked(false);
+                setAccessError("");
+              }}
+              placeholder="Enter patient ID"
+            />
             <button onClick={checkAccess} className="btn-secondary" disabled={!patientId}>Check Access</button>
           </div>
         </div>
-        {patientId && (
+        {accessError && (
+          <div className="inline-error-banner" role="alert">
+            {accessError}
+          </div>
+        )}
+        {patientId && accessChecked && !accessError && (
           <div className={`access-status ${accessGranted ? "status-granted" : "status-denied"}`}>
             <span>{accessGranted ? "✓ Access Granted" : "✗ No Access — patient must grant via blockchain"}</span>
             {accessGranted && <button onClick={loadRecords} className="btn-primary">Refresh Records</button>}

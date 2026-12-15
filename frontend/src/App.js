@@ -14,13 +14,22 @@ import MedicationReminders from "./components/MedicationReminders";
 import AdminDashboard from "./components/AdminDashboard";
 import EmergencyButton from "./components/EmergencyButton";
 
+function getDefaultTab(role) {
+  if (role === "admin") return "admin";
+  if (role === "doctor") return "doctor";
+  return "home";
+}
+
 function App() {
   const [authStep, setAuthStep] = useState("login");
   const [phone, setPhone] = useState("");
+  const [devOtp, setDevOtp] = useState("");
   const [user, setUser] = useState(null);
   const [wallet, setWallet] = useState(null);
   const [activeTab, setActiveTab] = useState("home");
   const [emergencyModal, setEmergencyModal] = useState(false);
+  const [sosDispatchedFor, setSosDispatchedFor] = useState(null);
+  const [preselectedDoctorId, setPreselectedDoctorId] = useState("");
 
   useEffect(() => {
     const saved = api.getUser();
@@ -28,7 +37,7 @@ function App() {
     if (saved && token) {
       setUser(saved);
       setAuthStep("done");
-      setActiveTab(saved.role === "admin" ? "admin" : saved.role === "doctor" ? "doctor" : "home");
+      setActiveTab(getDefaultTab(saved.role));
     }
   }, []);
 
@@ -37,6 +46,9 @@ function App() {
     api.setUser(null);
     setUser(null);
     setWallet(null);
+    setEmergencyModal(false);
+    setSosDispatchedFor(null);
+    setPreselectedDoctorId("");
     setAuthStep("login");
     setActiveTab("home");
   }
@@ -51,10 +63,16 @@ function App() {
           reason: "SOS button activated by patient",
           location: "Current location (GPS pending)",
         });
+        setSosDispatchedFor(user.patientId);
       } catch (err) {
         console.error("Emergency trigger error:", err);
       }
     }
+  }
+
+  function handleBookDoctor(doctor) {
+    setPreselectedDoctorId(doctor.id);
+    setActiveTab("appointments");
   }
 
   const patientTabs = [
@@ -84,19 +102,31 @@ function App() {
           <h1>🏥 CareVault</h1>
           <p>Decentralized Health Records & Emergency Access</p>
         </div>
-        {authStep === "login" && <Login onOtpSent={(p) => { setPhone(p); setAuthStep("otp"); }} />}
+        {authStep === "login" && <Login onOtpSent={(p, code) => { setPhone(p); setDevOtp(code || ""); setAuthStep("otp"); }} />}
         {authStep === "otp" && (
           <OTPVerify
             phone={phone}
+            devOtp={devOtp}
             onBack={() => setAuthStep("login")}
             onVerified={(data) => {
               if (data.isNewUser) setAuthStep("profile");
-              else { setUser(data.user); setAuthStep("done"); }
+              else {
+                setUser(data.user);
+                setActiveTab(getDefaultTab(data.user?.role));
+                setAuthStep("done");
+              }
             }}
           />
         )}
         {authStep === "profile" && (
-          <ProfileSetup phone={phone} onComplete={(u) => { setUser(u); setAuthStep("done"); }} />
+          <ProfileSetup
+            phone={phone}
+            onComplete={(u) => {
+              setUser(u);
+              setActiveTab(getDefaultTab(u?.role));
+              setAuthStep("done");
+            }}
+          />
         )}
       </div>
     );
@@ -126,10 +156,24 @@ function App() {
       <main className="app-main">
         {activeTab === "home" && <PatientDashboard user={user} wallet={wallet} />}
         {activeTab === "doctor" && <DoctorDashboard user={user} wallet={wallet} />}
-        {activeTab === "discover" && <Discovery />}
-        {activeTab === "appointments" && <Appointments user={user} />}
+        {activeTab === "discover" && <Discovery user={user} onBookDoctor={handleBookDoctor} />}
+        {activeTab === "appointments" && (
+          <Appointments
+            user={user}
+            preselectedDoctorId={preselectedDoctorId}
+            onClearPreselected={() => setPreselectedDoctorId("")}
+          />
+        )}
         {activeTab === "medications" && <MedicationReminders user={user} />}
-        {activeTab === "emergency" && <EmergencyAccess user={user} wallet={wallet} emergencyTriggered={emergencyModal} />}
+        {activeTab === "emergency" && (
+          <EmergencyAccess
+            user={user}
+            wallet={wallet}
+            emergencyTriggered={emergencyModal}
+            sosDispatchedFor={sosDispatchedFor}
+            onConsumeSos={() => setSosDispatchedFor(null)}
+          />
+        )}
         {activeTab === "admin" && <AdminDashboard />}
       </main>
 

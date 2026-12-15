@@ -1,6 +1,6 @@
 const axios = require("axios");
 
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://localhost:8000";
+const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://localhost:8001";
 
 exports.getPrediction = async (req, res) => {
   const startedAt = Date.now();
@@ -40,7 +40,8 @@ function computeFallbackPrediction(vitals) {
   const hr = vitals.heart_rate || vitals.heartRate || 80;
   const sys = vitals.systolic_bp || vitals.blood_pressure_systolic || 120;
   const o2 = vitals.oxygen_saturation || 98;
-  const temp = vitals.temperature || 37.0;
+  const rawTemp = vitals.temperature !== undefined && vitals.temperature !== null ? Number(vitals.temperature) : 37.0;
+  const temp = rawTemp > 80 ? (rawTemp - 32) * (5 / 9) : rawTemp;
   const pain = vitals.pain_level || 0;
   const consciousness = vitals.consciousness_score !== undefined ? vitals.consciousness_score : 10;
 
@@ -65,3 +66,5 @@ function computeFallbackPrediction(vitals) {
     source: "backend-fallback",
   };
 }
+
+exports.computeFallbackPrediction = computeFallbackPrediction;

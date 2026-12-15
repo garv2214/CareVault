@@ -58,4 +58,38 @@ describe("OTP Service", () => {
     expect(verification.message).toBe("OTP expired");
     expect(db.otpStore[phone]).toBeUndefined();
   });
+
+  describe("demo mode (devOtp in response)", () => {
+    const originalEnv = { NODE_ENV: process.env.NODE_ENV, OTP_DEMO_MODE: process.env.OTP_DEMO_MODE };
+    afterEach(() => {
+      process.env.NODE_ENV = originalEnv.NODE_ENV;
+      if (originalEnv.OTP_DEMO_MODE === undefined) delete process.env.OTP_DEMO_MODE;
+      else process.env.OTP_DEMO_MODE = originalEnv.OTP_DEMO_MODE;
+    });
+
+    test("returns devOtp matching the stored OTP outside production", () => {
+      delete process.env.OTP_DEMO_MODE;
+      process.env.NODE_ENV = "development";
+      const res = sendOTP("9000000001");
+      expect(res.devOtp).toBe(getDb().otpStore["9000000001"].otp);
+    });
+
+    test("hides devOtp in production by default", () => {
+      delete process.env.OTP_DEMO_MODE;
+      process.env.NODE_ENV = "production";
+      expect(sendOTP("9000000002").devOtp).toBeUndefined();
+    });
+
+    test("OTP_DEMO_MODE=true enables devOtp in production", () => {
+      process.env.NODE_ENV = "production";
+      process.env.OTP_DEMO_MODE = "true";
+      expect(sendOTP("9000000003").devOtp).toMatch(/^\d{6}$/);
+    });
+
+    test("OTP_DEMO_MODE=false disables devOtp locally", () => {
+      process.env.NODE_ENV = "development";
+      process.env.OTP_DEMO_MODE = "false";
+      expect(sendOTP("9000000004").devOtp).toBeUndefined();
+    });
+  });
 });

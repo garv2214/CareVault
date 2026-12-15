@@ -1,10 +1,26 @@
 const { getDb, save, generateId } = require("../db/database");
 const { sendNotification } = require("../services/notificationService");
 
+function resolveDoctorId(user, db) {
+  if (!user) return "";
+  if (user.doctorId) return user.doctorId;
+  const userRec = db.users.find((u) => u.id === user.id);
+  return userRec?.doctorId || "";
+}
+
 exports.bookAppointment = (req, res) => {
   const { doctorId, slotId, patientId, notes } = req.body;
   if (!doctorId || !slotId || !patientId) {
     return res.status(400).json({ success: false, message: "doctorId, slotId, and patientId required" });
+  }
+
+  const user = req.user;
+  if (user.role === "patient") {
+    if (user.patientId !== patientId) {
+      return res.status(403).json({ success: false, message: "Patients can only book appointments for themselves" });
+    }
+  } else if (user.role !== "admin") {
+    return res.status(403).json({ success: false, message: "Only patients or admins can book appointments" });
   }
 
   const db = getDb();
@@ -53,9 +69,29 @@ exports.bookAppointment = (req, res) => {
 exports.getAppointments = (req, res) => {
   const db = getDb();
   const { patientId, doctorId, status } = req.query;
+  const user = req.user;
   let appointments = [...db.appointments];
-  if (patientId) appointments = appointments.filter((a) => a.patientId === patientId);
-  if (doctorId) appointments = appointments.filter((a) => a.doctorId === doctorId);
+
+  if (user.role === "patient") {
+    if (patientId && patientId !== user.patientId) {
+      return res.status(403).json({ success: false, message: "Cannot view another patient's appointments" });
+    }
+    appointments = appointments.filter((a) => a.patientId === user.patientId);
+    if (doctorId) appointments = appointments.filter((a) => a.doctorId === doctorId);
+  } else if (user.role === "doctor") {
+    const userDoctorId = resolveDoctorId(user, db);
+    if (doctorId && doctorId !== userDoctorId) {
+      return res.status(403).json({ success: false, message: "Cannot view another doctor's appointments" });
+    }
+    appointments = appointments.filter((a) => a.doctorId === userDoctorId);
+    if (patientId) appointments = appointments.filter((a) => a.patientId === patientId);
+  } else if (user.role === "admin") {
+    if (patientId) appointments = appointments.filter((a) => a.patientId === patientId);
+    if (doctorId) appointments = appointments.filter((a) => a.doctorId === doctorId);
+  } else {
+    return res.status(403).json({ success: false, message: "Insufficient permissions" });
+  }
+
   if (status) appointments = appointments.filter((a) => a.status === status);
   appointments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   return res.json({ success: true, data: appointments });
@@ -67,6 +103,16 @@ exports.cancelAppointment = (req, res) => {
   if (idx === -1) return res.status(404).json({ success: false, message: "Appointment not found" });
 
   const appt = db.appointments[idx];
+  const user = req.user;
+  const userDoctorId = resolveDoctorId(user, db);
+  const canCancel =
+    user.role === "admin" ||
+    (user.role === "patient" && appt.patientId === user.patientId) ||
+    (user.role === "doctor" && appt.doctorId === userDoctorId);
+  if (!canCancel) {
+    return res.status(403).json({ success: false, message: "Cannot cancel another user's appointment" });
+  }
+
   if (appt.status === "cancelled") {
     return res.status(400).json({ success: false, message: "Already cancelled" });
   }
@@ -84,6 +130,12 @@ exports.cancelAppointment = (req, res) => {
 exports.getDoctorSchedule = (req, res) => {
   const db = getDb();
   const { doctorId } = req.params;
+  const user = req.user;
+  const userDoctorId = resolveDoctorId(user, db);
+  const canView = user.role === "admin" || (user.role === "doctor" && userDoctorId === doctorId);
+  if (!canView) {
+    return res.status(403).json({ success: false, message: "Cannot view another doctor's schedule" });
+  }
   const appointments = db.appointments.filter((a) => a.doctorId === doctorId && a.status === "confirmed");
   const slots = db.timeSlots.filter((s) => s.doctorId === doctorId);
   return res.json({ success: true, appointments, slots });

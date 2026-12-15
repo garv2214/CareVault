@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
 
+const FIELD_LABELS = {
+  title: "Title",
+  recordType: "Record Type",
+  age: "Age",
+  bloodPressure: "Blood Pressure",
+  heartRate: "Heart Rate",
+  temperature: "Temperature",
+  bloodSugar: "Blood Sugar",
+  symptoms: "Symptoms",
+  diagnosis: "Diagnosis",
+  notes: "Notes",
+};
+
 export default function PatientDashboard({ user, wallet }) {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -14,6 +27,12 @@ export default function PatientDashboard({ user, wallet }) {
   });
   const [riskPrediction, setRiskPrediction] = useState(null);
   const [contactForm, setContactForm] = useState({ name: "", phone: "", relationship: "" });
+  const [copiedId, setCopiedId] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [extractionResult, setExtractionResult] = useState(null);
+  const [extractionError, setExtractionError] = useState("");
+  const [showRawText, setShowRawText] = useState(false);
+  const [selectedFileName, setSelectedFileName] = useState("");
 
   const patientId = user?.patientId;
 
@@ -58,15 +77,18 @@ export default function PatientDashboard({ user, wallet }) {
     setLoading(true);
     try {
       const recordData = {
-        age: parseInt(formData.age),
-        systolic_bp: parseInt(formData.systolic_bp),
-        diastolic_bp: parseInt(formData.diastolic_bp),
-        heart_rate: parseInt(formData.heart_rate),
+        age: parseInt(formData.age, 10),
+        systolic_bp: parseInt(formData.systolic_bp, 10),
+        diastolic_bp: parseInt(formData.diastolic_bp, 10),
+        heart_rate: parseInt(formData.heart_rate, 10),
         temperature: parseFloat(formData.temperature),
-        blood_sugar: parseInt(formData.blood_sugar),
+        ...(formData.blood_sugar !== "" ? { blood_sugar: parseInt(formData.blood_sugar, 10) } : {}),
         symptoms: formData.symptoms,
         diagnosis: formData.diagnosis,
         notes: formData.notes,
+        ...(extractionResult?.extracted?.title ? { title: extractionResult.extracted.title } : {}),
+        ...(extractionResult?.extracted?.recordType ? { recordType: extractionResult.extracted.recordType } : {}),
+        ...(extractionResult?.file ? { sourceFile: extractionResult.file } : {}),
         timestamp: new Date().toISOString(),
       };
 
@@ -79,9 +101,13 @@ export default function PatientDashboard({ user, wallet }) {
 
       const res = await api.addRecord(patientId, recordData);
       if (res.success) {
-        alert("Record added and stored on IPFS + blockchain!");
+        alert("Record added and stored on IPFS + blockchain! AI Assessment computed.");
         setShowForm(false);
         setFormData({ age: "", systolic_bp: "", diastolic_bp: "", heart_rate: "", temperature: "", blood_sugar: "", symptoms: "", diagnosis: "", notes: "" });
+        setExtractionResult(null);
+        setExtractionError("");
+        setSelectedFileName("");
+        setShowRawText(false);
         loadRecords();
       }
     } catch (err) {
@@ -109,6 +135,88 @@ export default function PatientDashboard({ user, wallet }) {
     loadContacts();
   }
 
+  async function handleFileExtract(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSelectedFileName(file.name);
+    setExtractionError("");
+    setExtractionResult(null);
+    setShowRawText(false);
+    setExtracting(true);
+    try {
+      const res = await api.extractRecord(file);
+      setExtractionResult(res);
+      const ext = res.extracted || {};
+      setFormData((prev) => {
+        const next = { ...prev };
+        if (ext.age !== null && ext.age !== undefined) next.age = String(ext.age);
+
+        if (ext.systolicBp !== null && ext.systolicBp !== undefined) {
+          next.systolic_bp = String(ext.systolicBp);
+        }
+        if (ext.diastolicBp !== null && ext.diastolicBp !== undefined) {
+          next.diastolic_bp = String(ext.diastolicBp);
+        }
+        if (
+          (!ext.systolicBp || !ext.diastolicBp) &&
+          typeof ext.bloodPressure === "string" &&
+          ext.bloodPressure.includes("/")
+        ) {
+          const [sys, dia] = ext.bloodPressure.split("/").map((p) => p.trim());
+          if (sys) next.systolic_bp = sys;
+          if (dia) next.diastolic_bp = dia;
+        }
+
+        if (ext.heartRate !== null && ext.heartRate !== undefined) {
+          next.heart_rate = String(ext.heartRate);
+        }
+        if (ext.temperature !== null && ext.temperature !== undefined) {
+          const t = Number(ext.temperature);
+          const isCelsius = ext.temperatureUnit === "C" || (!ext.temperatureUnit && t < 45);
+          next.temperature = isCelsius ? ((t * 9) / 5 + 32).toFixed(1) : String(t);
+        }
+        if (ext.bloodSugar !== null && ext.bloodSugar !== undefined) {
+          next.blood_sugar = String(ext.bloodSugar);
+        }
+        if (ext.symptoms) next.symptoms = ext.symptoms;
+        if (ext.diagnosis) next.diagnosis = ext.diagnosis;
+        if (ext.notes) next.notes = ext.notes;
+        return next;
+      });
+    } catch (err) {
+      setExtractionError(err.message || "Could not extract data from this file.");
+    } finally {
+      setExtracting(false);
+    }
+  }
+
+  function handleClearExtraction() {
+    setExtractionResult(null);
+    setExtractionError("");
+    setSelectedFileName("");
+    setShowRawText(false);
+  }
+
+  async function handleCopyPatientId() {
+    if (!patientId) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(patientId);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = patientId;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 2000);
+    } catch (err) {
+      console.error("Failed to copy patient ID:", err);
+    }
+  }
+
   return (
     <div className="dashboard patient-dashboard">
       <div className="dashboard-header">
@@ -121,7 +229,42 @@ export default function PatientDashboard({ user, wallet }) {
         </div>
       </div>
 
-      <p className="patient-id">Patient ID: <strong>{patientId}</strong></p>
+      <div className="patient-id-row">
+        <p className="patient-id">Patient ID: <strong>{patientId}</strong></p>
+        {patientId && (
+          <button
+            type="button"
+            className={`btn-copy ${copiedId ? "copied" : ""}`}
+            onClick={handleCopyPatientId}
+            aria-label="Copy Patient ID"
+          >
+            {copiedId ? "Copied!" : "Copy"}
+          </button>
+        )}
+      </div>
+
+      {riskPrediction ? (
+        <div className={`risk-prediction ${riskPrediction.prediction === "EMERGENCY" ? "risk-high" : ""}`} style={{ marginBottom: "1.5rem" }}>
+          <h4>🤖 AI Triage & Risk Assessment</h4>
+          <p>
+            Status: <strong>{riskPrediction.risk_label || riskPrediction.prediction}</strong> ({(
+              (riskPrediction.risk_probability !== undefined ? riskPrediction.risk_probability : riskPrediction.risk_score || 0) * 100
+            ).toFixed(1)}% Risk Score) · Risk Level: <strong>{riskPrediction.risk_level || "MODERATE"}</strong> · Confidence: {(
+              (riskPrediction.confidence || 0.8) * 100
+            ).toFixed(0)}%
+          </p>
+          <small style={{ color: "#666" }}>Source: {riskPrediction.source === "ml-model" ? "Trained ML Model" : "AI Clinical Triage Engine"}</small>
+        </div>
+      ) : (
+        <div className="risk-prediction risk-empty" style={{ marginBottom: "1.5rem" }}>
+          <h4>🤖 AI Triage & Risk Assessment</h4>
+          <p>
+            {records.length === 0
+              ? "Add your first vitals record above to enable real-time AI risk prediction and emergency triage scoring."
+              : "Submit a new vitals entry above to compute an updated AI risk prediction."}
+          </p>
+        </div>
+      )}
 
       {showGrant && (
         <div className="record-form">
@@ -136,6 +279,88 @@ export default function PatientDashboard({ user, wallet }) {
       {showForm && (
         <form onSubmit={handleSubmit} className="record-form">
           <h3>Add Health Record</h3>
+
+          <div className="upload-extract-box">
+            <div className="upload-extract-header">
+              <div>
+                <strong>📄 Auto-Fill from Medical Report (PDF / Image)</strong>
+                <p className="text-muted">Upload a lab report, prescription, or discharge summary (PDF, JPG, PNG, WEBP · max 10 MB)</p>
+              </div>
+              {selectedFileName && (
+                <button type="button" className="btn-secondary btn-sm" onClick={handleClearExtraction}>
+                  Clear
+                </button>
+              )}
+            </div>
+            <label className="upload-dropzone" htmlFor="record-file-upload">
+              <input
+                id="record-file-upload"
+                type="file"
+                accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+                onChange={handleFileExtract}
+                disabled={extracting}
+              />
+              <span>
+                {extracting
+                  ? `Extracting medical data from ${selectedFileName}...`
+                  : selectedFileName
+                    ? `Uploaded: ${selectedFileName} (click to replace)`
+                    : "Choose PDF or Image to Extract & Auto-Fill"}
+              </span>
+            </label>
+
+            {extractionError && (
+              <div className="inline-error-banner" role="alert">
+                {extractionError}
+              </div>
+            )}
+
+            {extractionResult && (
+              <div className="extraction-summary" role="status">
+                {extractionResult.extracted?.title && (
+                  <p className="extraction-doc-type">
+                    Detected Document: <strong>{extractionResult.extracted.title}</strong>
+                  </p>
+                )}
+                {extractionResult.recognizedFields?.length > 0 ? (
+                  <div className="recognized-chips">
+                    <span className="recognized-label">Auto-filled:</span>
+                    {extractionResult.recognizedFields.map((field) => (
+                      <span key={field} className="recognized-chip">
+                        ✓ {FIELD_LABELS[field] || field}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-muted">No structured fields detected automatically — review or enter values below.</p>
+                )}
+
+                {extractionResult.warnings?.length > 0 && (
+                  <div className="extraction-warnings" role="alert">
+                    {extractionResult.warnings.map((w, idx) => (
+                      <p key={idx}>⚠️ {w}</p>
+                    ))}
+                  </div>
+                )}
+
+                {extractionResult.rawText && (
+                  <div className="raw-text-toggle">
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => setShowRawText((prev) => !prev)}
+                    >
+                      {showRawText ? "Hide Extracted Text" : "View Extracted Text"}
+                    </button>
+                    {showRawText && (
+                      <pre className="raw-text-preview">{extractionResult.rawText}</pre>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="form-row">
             <div className="form-group"><label>Age</label><input type="number" value={formData.age} onChange={(e) => setFormData({ ...formData, age: e.target.value })} required /></div>
             <div className="form-group"><label>Systolic BP</label><input type="number" value={formData.systolic_bp} onChange={(e) => setFormData({ ...formData, systolic_bp: e.target.value })} required /></div>
@@ -161,13 +386,17 @@ export default function PatientDashboard({ user, wallet }) {
 
       <div className="record-form">
         <h3>Emergency Contacts</h3>
-        <form onSubmit={handleAddContact} className="form-row">
+        <form onSubmit={handleAddContact} className="inline-contact-form">
           <div className="form-group"><input placeholder="Name" value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} required /></div>
           <div className="form-group"><input placeholder="Phone" value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} required /></div>
           <div className="form-group"><input placeholder="Relationship" value={contactForm.relationship} onChange={(e) => setContactForm({ ...contactForm, relationship: e.target.value })} /></div>
-          <button type="submit" className="btn-primary">Add</button>
+          <button type="submit" className="btn-primary btn-contact-add">Add</button>
         </form>
-        {contacts.map((c) => <p key={c.id}>{c.name} — {c.phone} ({c.relationship})</p>)}
+        {contacts.length > 0 && (
+          <div className="contacts-list">
+            {contacts.map((c) => <p key={c.id}>{c.name} — {c.phone} ({c.relationship})</p>)}
+          </div>
+        )}
       </div>
 
       <div className="records-list">

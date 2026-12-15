@@ -4,7 +4,8 @@
 const axios = require("axios");
 require("dotenv").config();
 
-const API_URL = process.env.API_URL || "http://localhost:5000/api";
+const API_URL = process.env.API_URL || "http://localhost:5001/api";
+const AUTH_TOKEN = process.env.AUTH_TOKEN || "";
 const NUM_RECORDS = process.argv[2] ? parseInt(process.argv[2]) : 50;
 
 // Generate random health data
@@ -51,11 +52,13 @@ function generateRandomRecord(patientId, index) {
 
 async function addRecord(patientId, recordData) {
   try {
+    const headers = { "Content-Type": "application/json" };
+    if (AUTH_TOKEN) headers.Authorization = `Bearer ${AUTH_TOKEN}`;
     const response = await axios.post(`${API_URL}/health`, {
       patientId,
       recordData
     }, {
-      headers: { "Content-Type": "application/json" }
+      headers
     });
     return response.data;
   } catch (error) {
@@ -109,22 +112,24 @@ async function generateRecords() {
 
 // Check if backend is running
 async function checkBackend() {
+  const baseUrl = API_URL.replace(/\/api\/?$/, "");
   try {
-    const response = await axios.get(`${API_URL.replace('/api', '')}/`, { timeout: 3000 });
-    if (response.data && response.data.includes('CareVault')) {
-      console.log('✅ Backend is running and responding\n');
+    const response = await axios.get(`${baseUrl}/`, { timeout: 3000 });
+    const name = typeof response.data === "string" ? response.data : response.data?.name || "";
+    if (name.includes("CareVault")) {
+      console.log("✅ Backend is running and responding\n");
       return true;
     }
-    throw new Error('Backend responded but with unexpected data');
+    throw new Error("Backend responded but with unexpected data");
   } catch (error) {
-    if (error.code === 'ECONNREFUSED' || error.code === 'ETIMEDOUT') {
-      console.error(`\n❌ Cannot connect to backend at http://localhost:5000`);
+    if (error.code === "ECONNREFUSED" || error.code === "ETIMEDOUT") {
+      console.error(`\n❌ Cannot connect to backend at ${baseUrl}`);
       console.error(`   The backend server is not running or not responding.\n`);
       console.error(`   To start the backend:`);
       console.error(`   1. Open a new terminal`);
       console.error(`   2. Run: cd backend && node index.js`);
-      console.error(`   3. Wait for: "🚀 Backend listening on port 5000"`);
-      console.error(`   4. Then run this script again\n`);
+      console.error(`   3. Wait for: "🚀 CareVault Backend listening on port 5001"`);
+      console.error(`   4. Then run this script again (set AUTH_TOKEN=<jwt> if required)\n`);
     } else {
       console.error(`\n❌ Error connecting to backend: ${error.message}`);
       console.error(`   Make sure backend is running: cd backend && node index.js\n`);

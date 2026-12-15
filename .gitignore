@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 
+# Local JSON database (contains user data / OTPs — never commit)
+backend/db/carevault*.json
+backend/db/*.tmp.*
+
 # Node
 node_modules/
 npm-debug.log
@@ -34,3 +38,4 @@ venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+.aider*

@@ -35,7 +35,6 @@ export default function ProfileSetup({ phone, onComplete }) {
           <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
             <option value="patient">Patient</option>
             <option value="doctor">Doctor</option>
-            <option value="admin">Administrator</option>
           </select>
         </div>
         <div className="form-group">
