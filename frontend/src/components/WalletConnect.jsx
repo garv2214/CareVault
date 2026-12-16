@@ -84,7 +84,6 @@ export default function WalletConnect({ onConnect, onDisconnect }) {
     window.ethereum.on("accountsChanged", handleAccountsChanged);
     window.ethereum.on("chainChanged", handleChainChanged);
 
-    // Check if already connected
     checkConnection();
 
     return () => {
@@ -98,16 +97,30 @@ export default function WalletConnect({ onConnect, onDisconnect }) {
   return (
     <div className="wallet-connect">
       {account ? (
-        <div className="wallet-info">
-          <span className="wallet-address">
-            {account.slice(0, 6)}...{account.slice(-4)}
-          </span>
-          <button onClick={handleDisconnect} className="btn-disconnect">
-            Disconnect
+        <div className="wallet-pill">
+          <span className="wallet-dot" aria-hidden="true" />
+          <div className="wallet-pill-meta">
+            <span className="wallet-pill-label">Wallet Connected</span>
+            <span className="wallet-address">
+              {account.slice(0, 6)}...{account.slice(-4)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleDisconnect}
+            className="wallet-disconnect-icon"
+            title="Disconnect Wallet"
+            aria-label="Disconnect Wallet"
+          >
+            ✕
           </button>
         </div>
       ) : (
-        <button onClick={connectWallet} className="btn-connect">
+        <button type="button" onClick={connectWallet} className="btn-connect">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="14" rx="3" stroke="currentColor" strokeWidth="2" />
+            <path d="M16 13H18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+          </svg>
           Connect Wallet
         </button>
       )}

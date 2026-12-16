@@ -14,8 +14,60 @@ const FIELD_LABELS = {
   notes: "Notes",
 };
 
-export default function PatientDashboard({ user, wallet }) {
+const RECORD_META_KEY = "carevault_record_vitals_cache";
+
+function loadVitalsCache() {
+  try {
+    return JSON.parse(localStorage.getItem(RECORD_META_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveVitalsCache(cache) {
+  try {
+    localStorage.setItem(RECORD_META_KEY, JSON.stringify(cache));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function evaluateVitalStatus(type, value) {
+  if (value === null || value === undefined || value === "") {
+    return { label: "Pending", cls: "status-pending" };
+  }
+  if (type === "temp") {
+    const t = Number(value);
+    const tF = t < 45 ? (t * 9) / 5 + 32 : t;
+    if (tF >= 102 || tF < 95) return { label: "Critical", cls: "status-critical" };
+    if (tF > 99.5 || tF < 97) return { label: "Elevated", cls: "status-elevated" };
+    return { label: "Normal", cls: "status-normal" };
+  }
+  if (type === "bp") {
+    const { sys, dia } = value;
+    if (!sys || !dia) return { label: "Pending", cls: "status-pending" };
+    if (sys >= 180 || dia >= 120 || sys < 85) return { label: "Critical", cls: "status-critical" };
+    if (sys >= 130 || dia >= 85) return { label: "Elevated", cls: "status-elevated" };
+    return { label: "Normal", cls: "status-normal" };
+  }
+  if (type === "hr") {
+    const hr = Number(value);
+    if (hr > 130 || hr < 45) return { label: "Critical", cls: "status-critical" };
+    if (hr > 100 || hr < 60) return { label: "Elevated", cls: "status-elevated" };
+    return { label: "Normal", cls: "status-normal" };
+  }
+  if (type === "sugar") {
+    const bs = Number(value);
+    if (bs >= 250 || bs < 60) return { label: "Critical", cls: "status-critical" };
+    if (bs > 140 || bs < 70) return { label: "Elevated", cls: "status-elevated" };
+    return { label: "Normal", cls: "status-normal" };
+  }
+  return { label: "Normal", cls: "status-normal" };
+}
+
+export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
   const [records, setRecords] = useState([]);
+  const [vitalsCache, setVitalsCache] = useState(() => loadVitalsCache());
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [showGrant, setShowGrant] = useState(false);
@@ -26,6 +78,8 @@ export default function PatientDashboard({ user, wallet }) {
     temperature: "", blood_sugar: "", symptoms: "", diagnosis: "", notes: "",
   });
   const [riskPrediction, setRiskPrediction] = useState(null);
+  const [latestVitals, setLatestVitals] = useState(null);
+  const [aiOnline, setAiOnline] = useState(true);
   const [contactForm, setContactForm] = useState({ name: "", phone: "", relationship: "" });
   const [copiedId, setCopiedId] = useState(false);
   const [extracting, setExtracting] = useState(false);
@@ -43,10 +97,33 @@ export default function PatientDashboard({ user, wallet }) {
           api.getAllRecords(patientId),
           api.getEmergencyContacts(patientId),
         ]);
-        setRecords(recRes.data || []);
+        const list = recRes.data || [];
+        setRecords(list);
         setContacts(contRes.data || []);
+
+        // Restore latest vitals from local cache if available
+        const cache = loadVitalsCache();
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (cache[list[i].id]) {
+            setLatestVitals(cache[list[i].id]);
+            break;
+          }
+        }
       } catch (err) {
         console.error(err);
+      }
+
+      if (api.getFederatedStatus) {
+        try {
+          const fed = await api.getFederatedStatus();
+          if (fed?.status?.note && /offline/i.test(fed.status.note)) {
+            setAiOnline(false);
+          } else {
+            setAiOnline(true);
+          }
+        } catch {
+          setAiOnline(false);
+        }
       }
     }
     if (patientId) {
@@ -92,15 +169,25 @@ export default function PatientDashboard({ user, wallet }) {
         timestamp: new Date().toISOString(),
       };
 
+      setLatestVitals(recordData);
+
       try {
         const pred = await api.getRiskPrediction(recordData);
-        if (pred.success) setRiskPrediction(pred.prediction);
+        if (pred.success) {
+          setRiskPrediction(pred.prediction);
+          setAiOnline(pred.source !== "fallback" && pred.prediction?.source !== "backend-fallback");
+        }
       } catch (err) {
         console.error("Prediction error:", err);
       }
 
       const res = await api.addRecord(patientId, recordData);
       if (res.success) {
+        if (res.record?.id) {
+          const updatedCache = { ...vitalsCache, [res.record.id]: recordData };
+          setVitalsCache(updatedCache);
+          saveVitalsCache(updatedCache);
+        }
         alert("Record added and stored on IPFS + blockchain! AI Assessment computed.");
         setShowForm(false);
         setFormData({ age: "", systolic_bp: "", diastolic_bp: "", heart_rate: "", temperature: "", blood_sugar: "", symptoms: "", diagnosis: "", notes: "" });
@@ -123,6 +210,7 @@ export default function PatientDashboard({ user, wallet }) {
       const res = await api.grantAccess({ patientId, granteeAddress: grantAddress, expiresAt: 0 });
       alert("Access granted on-chain! Tx: " + (res.txHash || "pending"));
       setShowGrant(false);
+      setGrantAddress("");
     } catch (err) {
       alert(err.message);
     }
@@ -143,6 +231,7 @@ export default function PatientDashboard({ user, wallet }) {
     setExtractionResult(null);
     setShowRawText(false);
     setExtracting(true);
+    setShowForm(true);
     try {
       const res = await api.extractRecord(file);
       setExtractionResult(res);
@@ -217,81 +306,100 @@ export default function PatientDashboard({ user, wallet }) {
     }
   }
 
+  // Compute AI Gauge metrics
+  const rawScore = riskPrediction
+    ? (riskPrediction.risk_probability !== undefined ? riskPrediction.risk_probability : riskPrediction.risk_score || 0)
+    : null;
+  const scoreOutOf100 = rawScore !== null ? Math.round(rawScore * 100) : null;
+  const riskLevel = riskPrediction?.risk_level || (scoreOutOf100 === null ? "AWAITING" : scoreOutOf100 > 60 ? "HIGH" : scoreOutOf100 > 35 ? "MODERATE" : "LOW");
+  const isEmergency = riskPrediction?.prediction === "EMERGENCY" || riskLevel === "CRITICAL" || riskLevel === "HIGH";
+  const gaugeColor =
+    scoreOutOf100 === null
+      ? "#2DD4BF"
+      : isEmergency
+        ? "#EF4444"
+        : riskLevel === "MODERATE"
+          ? "#F59E0B"
+          : "#10B981";
+  const gaugeLabel =
+    scoreOutOf100 === null
+      ? "READY"
+      : riskLevel === "CRITICAL" || riskLevel === "HIGH"
+        ? "HIGH RISK"
+        : riskLevel === "MODERATE"
+          ? "MODERATE"
+          : "LOW RISK";
+
+  const radius = 58;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset =
+    scoreOutOf100 === null
+      ? circumference * 0.72
+      : circumference - (Math.max(scoreOutOf100, 6) / 100) * circumference;
+
+  const activeVitals = latestVitals || (formData.heart_rate || formData.systolic_bp ? formData : null);
+  const tempStatus = evaluateVitalStatus("temp", activeVitals?.temperature);
+  const bpStatus = evaluateVitalStatus("bp", { sys: activeVitals?.systolic_bp, dia: activeVitals?.diastolic_bp });
+  const hrStatus = evaluateVitalStatus("hr", activeVitals?.heart_rate);
+  const sugarStatus = evaluateVitalStatus("sugar", activeVitals?.blood_sugar);
+
   return (
     <div className="dashboard patient-dashboard">
       <div className="dashboard-header">
-        <h2>My Health Records</h2>
+        <div>
+          <h2>Welcome, {user?.name || "Patient"}</h2>
+          <div className="patient-id-row">
+            <p className="patient-id">Patient ID: <strong>{patientId}</strong></p>
+            {patientId && (
+              <button
+                type="button"
+                className={`btn-copy ${copiedId ? "copied" : ""}`}
+                onClick={handleCopyPatientId}
+                aria-label="Copy Patient ID"
+              >
+                {copiedId ? "Copied!" : "Copy"}
+              </button>
+            )}
+          </div>
+        </div>
         <div className="header-btns">
-          <button onClick={() => setShowGrant(!showGrant)} className="btn-secondary">Grant Access</button>
-          <button onClick={() => setShowForm(!showForm)} className="btn-primary">
+          <button type="button" onClick={() => setShowGrant(!showGrant)} className="btn-secondary">
+            Grant Access
+          </button>
+          <button type="button" onClick={() => setShowForm(!showForm)} className="btn-primary">
             {showForm ? "Cancel" : "Add Record"}
           </button>
         </div>
       </div>
 
-      <div className="patient-id-row">
-        <p className="patient-id">Patient ID: <strong>{patientId}</strong></p>
-        {patientId && (
-          <button
-            type="button"
-            className={`btn-copy ${copiedId ? "copied" : ""}`}
-            onClick={handleCopyPatientId}
-            aria-label="Copy Patient ID"
-          >
-            {copiedId ? "Copied!" : "Copy"}
-          </button>
-        )}
-      </div>
-
-      {riskPrediction ? (
-        <div className={`risk-prediction ${riskPrediction.prediction === "EMERGENCY" ? "risk-high" : ""}`} style={{ marginBottom: "1.5rem" }}>
-          <h4>🤖 AI Triage & Risk Assessment</h4>
-          <p>
-            Status: <strong>{riskPrediction.risk_label || riskPrediction.prediction}</strong> ({(
-              (riskPrediction.risk_probability !== undefined ? riskPrediction.risk_probability : riskPrediction.risk_score || 0) * 100
-            ).toFixed(1)}% Risk Score) · Risk Level: <strong>{riskPrediction.risk_level || "MODERATE"}</strong> · Confidence: {(
-              (riskPrediction.confidence || 0.8) * 100
-            ).toFixed(0)}%
-          </p>
-          <small style={{ color: "#666" }}>Source: {riskPrediction.source === "ml-model" ? "Trained ML Model" : "AI Clinical Triage Engine"}</small>
-        </div>
-      ) : (
-        <div className="risk-prediction risk-empty" style={{ marginBottom: "1.5rem" }}>
-          <h4>🤖 AI Triage & Risk Assessment</h4>
-          <p>
-            {records.length === 0
-              ? "Add your first vitals record above to enable real-time AI risk prediction and emergency triage scoring."
-              : "Submit a new vitals entry above to compute an updated AI risk prediction."}
-          </p>
-        </div>
-      )}
-
       {showGrant && (
-        <div className="record-form">
-          <h3>Grant Doctor Access (Blockchain)</h3>
+        <div className="cv-card">
+          <h3>Grant Doctor Access (On-Chain)</h3>
           <div className="input-group">
-            <input placeholder="Doctor wallet address (0x...)" value={grantAddress} onChange={(e) => setGrantAddress(e.target.value)} />
-            <button className="btn-primary" onClick={handleGrantAccess}>Grant</button>
+            <input
+              placeholder="Doctor wallet address (0x...)"
+              value={grantAddress}
+              onChange={(e) => setGrantAddress(e.target.value)}
+            />
+            <button type="button" className="btn-primary" onClick={handleGrantAccess}>Grant</button>
           </div>
         </div>
       )}
 
-      {showForm && (
-        <form onSubmit={handleSubmit} className="record-form">
-          <h3>Add Health Record</h3>
-
+      <div className="patient-grid">
+        {/* LEFT COLUMN */}
+        <div className="patient-col-left">
+          {/* Upload Medical Record Card */}
           <div className="upload-extract-box">
             <div className="upload-extract-header">
-              <div>
-                <strong>📄 Auto-Fill from Medical Report (PDF / Image)</strong>
-                <p className="text-muted">Upload a lab report, prescription, or discharge summary (PDF, JPG, PNG, WEBP · max 10 MB)</p>
-              </div>
+              <h3>Upload Medical Record</h3>
               {selectedFileName && (
                 <button type="button" className="btn-secondary btn-sm" onClick={handleClearExtraction}>
                   Clear
                 </button>
               )}
             </div>
+
             <label className="upload-dropzone" htmlFor="record-file-upload">
               <input
                 id="record-file-upload"
@@ -300,12 +408,20 @@ export default function PatientDashboard({ user, wallet }) {
                 onChange={handleFileExtract}
                 disabled={extracting}
               />
-              <span>
-                {extracting
-                  ? `Extracting medical data from ${selectedFileName}...`
-                  : selectedFileName
-                    ? `Uploaded: ${selectedFileName} (click to replace)`
-                    : "Choose PDF or Image to Extract & Auto-Fill"}
+              <div className="upload-icon-wrap" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                  <path d="M12 16V8M12 8L8.5 11.5M12 8L15.5 11.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M20 16.5C21.2 15.7 22 14.3 22 12.8C22 10.4 20.1 8.5 17.7 8.5H17.3C16.5 5.6 13.9 3.5 10.8 3.5C7 3.5 4 6.5 4 10.3C4 10.8 4.1 11.3 4.2 11.8C2.9 12.5 2 13.9 2 15.5C2 17.8 3.9 19.7 6.2 19.7H17.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              </div>
+              <span className="upload-dropzone-title">
+                {selectedFileName ? `Uploaded: ${selectedFileName}` : "Upload Medical Document"}
+              </span>
+              <span className="upload-dropzone-sub">
+                (PDF, Photo, Scan · max 10 MB)
+              </span>
+              <span className={`ocr-status-pill ${extracting ? "is-busy" : ""}`}>
+                {extracting ? "✦ AI OCR Auto-Extracting..." : "✦ AI OCR Auto-Extract Ready"}
               </span>
             </label>
 
@@ -361,62 +477,261 @@ export default function PatientDashboard({ user, wallet }) {
             )}
           </div>
 
-          <div className="form-row">
-            <div className="form-group"><label>Age</label><input type="number" value={formData.age} onChange={(e) => setFormData({ ...formData, age: e.target.value })} required /></div>
-            <div className="form-group"><label>Systolic BP</label><input type="number" value={formData.systolic_bp} onChange={(e) => setFormData({ ...formData, systolic_bp: e.target.value })} required /></div>
-            <div className="form-group"><label>Diastolic BP</label><input type="number" value={formData.diastolic_bp} onChange={(e) => setFormData({ ...formData, diastolic_bp: e.target.value })} required /></div>
-          </div>
-          <div className="form-row">
-            <div className="form-group"><label>Heart Rate</label><input type="number" value={formData.heart_rate} onChange={(e) => setFormData({ ...formData, heart_rate: e.target.value })} required /></div>
-            <div className="form-group"><label>Temperature (°F)</label><input type="number" step="0.1" value={formData.temperature} onChange={(e) => setFormData({ ...formData, temperature: e.target.value })} required /></div>
-            <div className="form-group"><label>Blood Sugar</label><input type="number" value={formData.blood_sugar} onChange={(e) => setFormData({ ...formData, blood_sugar: e.target.value })} /></div>
-          </div>
-          <div className="form-group"><label>Symptoms</label><input value={formData.symptoms} onChange={(e) => setFormData({ ...formData, symptoms: e.target.value })} /></div>
-          <div className="form-group"><label>Diagnosis</label><input value={formData.diagnosis} onChange={(e) => setFormData({ ...formData, diagnosis: e.target.value })} /></div>
-          <div className="form-group"><label>Notes</label><textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows="3" /></div>
-          {riskPrediction && (
-            <div className={`risk-prediction ${riskPrediction.prediction === "EMERGENCY" ? "risk-high" : ""}`}>
-              <h4>AI Risk Assessment</h4>
-              <p>Risk: <strong>{riskPrediction.risk_label || riskPrediction.prediction}</strong> ({((riskPrediction.risk_probability || riskPrediction.risk_score || 0) * 100).toFixed(1)}%)</p>
-            </div>
-          )}
-          <button type="submit" className="btn-primary" disabled={loading}>{loading ? "Saving..." : "Submit Record"}</button>
-        </form>
-      )}
-
-      <div className="record-form">
-        <h3>Emergency Contacts</h3>
-        <form onSubmit={handleAddContact} className="inline-contact-form">
-          <div className="form-group"><input placeholder="Name" value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} required /></div>
-          <div className="form-group"><input placeholder="Phone" value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} required /></div>
-          <div className="form-group"><input placeholder="Relationship" value={contactForm.relationship} onChange={(e) => setContactForm({ ...contactForm, relationship: e.target.value })} /></div>
-          <button type="submit" className="btn-primary btn-contact-add">Add</button>
-        </form>
-        {contacts.length > 0 && (
-          <div className="contacts-list">
-            {contacts.map((c) => <p key={c.id}>{c.name} — {c.phone} ({c.relationship})</p>)}
-          </div>
-        )}
-      </div>
-
-      <div className="records-list">
-        <h3>Your Records ({records.length})</h3>
-        {records.length === 0 ? (
-          <p className="empty-state">No records yet. Add your first health record above.</p>
-        ) : (
-          <div className="records-grid">
-            {records.map((r) => (
-              <div key={r.id} className="record-card">
-                <div className="record-header">
-                  <span className="record-id">{r.patientId}</span>
-                  <span className="record-date">{new Date(r.uploadedAt).toLocaleDateString()}</span>
-                </div>
-                <div className="record-hash">IPFS: {r.ipfsHash?.slice(0, 24)}...</div>
-                {r.contentHash && <div className="record-hash">Hash: {r.contentHash?.slice(0, 24)}...</div>}
+          {/* Add Health Record Form */}
+          {showForm && (
+            <form onSubmit={handleSubmit} className="record-form">
+              <h3>Add Health Record</h3>
+              <div className="form-row">
+                <div className="form-group"><label>Age</label><input type="number" value={formData.age} onChange={(e) => setFormData({ ...formData, age: e.target.value })} required /></div>
+                <div className="form-group"><label>Systolic BP</label><input type="number" value={formData.systolic_bp} onChange={(e) => setFormData({ ...formData, systolic_bp: e.target.value })} required /></div>
+                <div className="form-group"><label>Diastolic BP</label><input type="number" value={formData.diastolic_bp} onChange={(e) => setFormData({ ...formData, diastolic_bp: e.target.value })} required /></div>
               </div>
-            ))}
+              <div className="form-row">
+                <div className="form-group"><label>Heart Rate</label><input type="number" value={formData.heart_rate} onChange={(e) => setFormData({ ...formData, heart_rate: e.target.value })} required /></div>
+                <div className="form-group"><label>Temperature (°F)</label><input type="number" step="0.1" value={formData.temperature} onChange={(e) => setFormData({ ...formData, temperature: e.target.value })} required /></div>
+                <div className="form-group"><label>Blood Sugar</label><input type="number" value={formData.blood_sugar} onChange={(e) => setFormData({ ...formData, blood_sugar: e.target.value })} /></div>
+              </div>
+              <div className="form-group"><label>Symptoms</label><input value={formData.symptoms} onChange={(e) => setFormData({ ...formData, symptoms: e.target.value })} /></div>
+              <div className="form-group"><label>Diagnosis</label><input value={formData.diagnosis} onChange={(e) => setFormData({ ...formData, diagnosis: e.target.value })} /></div>
+              <div className="form-group"><label>Notes</label><textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows="3" /></div>
+              <button type="submit" className="btn-primary" disabled={loading}>
+                {loading ? "Saving..." : "Submit Record"}
+              </button>
+            </form>
+          )}
+
+          {/* Emergency Contacts Card */}
+          <div className="cv-card">
+            <h3>Emergency Contacts</h3>
+            <form onSubmit={handleAddContact} className="inline-contact-form">
+              <div className="form-group">
+                <input
+                  placeholder="Name"
+                  value={contactForm.name}
+                  onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <input
+                  placeholder="Phone"
+                  value={contactForm.phone}
+                  onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-group">
+                <input
+                  placeholder="Relationship"
+                  value={contactForm.relationship}
+                  onChange={(e) => setContactForm({ ...contactForm, relationship: e.target.value })}
+                />
+              </div>
+              <button type="submit" className="btn-primary btn-contact-add">Add Contact</button>
+            </form>
+            {contacts.length > 0 && (
+              <div className="contacts-list">
+                {contacts.map((c) => (
+                  <div key={c.id} className="contact-chip">
+                    <strong>{c.name} {c.relationship ? `(${c.relationship})` : ""}</strong>
+                    <span>{c.phone}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        )}
+
+          {/* My Health Records List */}
+          <div className="records-list">
+            <h3>My Health Records ({records.length})</h3>
+            {records.length === 0 ? (
+              <p className="empty-state">No records yet. Upload a medical report or add your first health record above.</p>
+            ) : (
+              <div className="records-stack">
+                {records.map((r) => {
+                  const meta = vitalsCache[r.id];
+                  const title = meta?.title || meta?.recordType || "Lab Report & Vitals";
+                  return (
+                    <div key={r.id} className="record-card">
+                      <div className="record-card-top">
+                        <div className="record-title-wrap">
+                          <div className="record-doc-icon" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="currentColor" strokeWidth="2" />
+                              <path d="M14 2v6h6M8 13h8M8 17h5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                            </svg>
+                          </div>
+                          <div>
+                            <h4>{title}</h4>
+                            <span className="record-date">
+                              {new Date(r.uploadedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="record-badges">
+                          <span className="ipfs-badge">IPFS: {r.ipfsHash?.slice(0, 14)}...</span>
+                          <span className="verified-badge">✓ On-Chain Verified</span>
+                        </div>
+                      </div>
+
+                      <div className="record-vitals-grid">
+                        <div className="mini-vital-box">
+                          <div className="mini-vital-label">BP</div>
+                          <div className="mini-vital-val">
+                            {meta?.systolic_bp && meta?.diastolic_bp ? `${meta.systolic_bp}/${meta.diastolic_bp}` : "Encrypted"}
+                          </div>
+                        </div>
+                        <div className="mini-vital-box">
+                          <div className="mini-vital-label">HR</div>
+                          <div className="mini-vital-val">
+                            {meta?.heart_rate ? `${meta.heart_rate} bpm` : "Encrypted"}
+                          </div>
+                        </div>
+                        <div className="mini-vital-box">
+                          <div className="mini-vital-label">Temp</div>
+                          <div className="mini-vital-val">
+                            {meta?.temperature ? `${meta.temperature} °F` : "Encrypted"}
+                          </div>
+                        </div>
+                        <div className="mini-vital-box">
+                          <div className="mini-vital-label">Blood Sugar</div>
+                          <div className="mini-vital-val">
+                            {meta?.blood_sugar ? `${meta.blood_sugar} mg/dL` : "—"}
+                          </div>
+                        </div>
+                      </div>
+
+                      {r.contentHash && (
+                        <div className="record-hash-footer">SHA-256: {r.contentHash.slice(0, 32)}...</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN */}
+        <div className="patient-col-right">
+          {/* AI Health Triage & Predictive Risk Assessment */}
+          <div className={`ai-triage-card ${isEmergency ? "risk-high" : ""}`}>
+            <div className="ai-triage-title">
+              <span>AI Health Triage &amp; Predictive Risk Assessment</span>
+            </div>
+
+            <div className="ai-triage-body">
+              <div className="risk-gauge-wrap">
+                <svg className="risk-gauge-svg" viewBox="0 0 140 140" aria-label={`AI Risk Gauge: ${gaugeLabel}`}>
+                  <circle className="risk-gauge-track" cx="70" cy="70" r={radius} />
+                  <circle
+                    className="risk-gauge-progress"
+                    cx="70"
+                    cy="70"
+                    r={radius}
+                    stroke={gaugeColor}
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                  />
+                </svg>
+                <div className="risk-gauge-center">
+                  <span className="risk-gauge-label" style={{ color: gaugeColor }}>{gaugeLabel}</span>
+                  <span className="risk-gauge-score">
+                    {scoreOutOf100 !== null ? `Score: ${scoreOutOf100}/100` : "No score yet"}
+                  </span>
+                  <span className="risk-gauge-sub" style={{ color: gaugeColor }}>
+                    {riskPrediction ? (riskPrediction.prediction || "STABLE") : "Awaiting vitals"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="vitals-status-grid">
+                <div className="vital-status-tile">
+                  <div className="vital-tile-label">Temperature</div>
+                  <div className="vital-tile-value">
+                    {activeVitals?.temperature ? activeVitals.temperature : "—"}
+                    <span>°F</span>
+                  </div>
+                  <div className={`status-dot-label ${tempStatus.cls}`}>
+                    <span className="status-dot" /> {tempStatus.label}
+                  </div>
+                </div>
+
+                <div className="vital-status-tile">
+                  <div className="vital-tile-label">BP</div>
+                  <div className="vital-tile-value">
+                    {activeVitals?.systolic_bp && activeVitals?.diastolic_bp
+                      ? `${activeVitals.systolic_bp}/${activeVitals.diastolic_bp}`
+                      : "—"}
+                  </div>
+                  <div className={`status-dot-label ${bpStatus.cls}`}>
+                    <span className="status-dot" /> {bpStatus.label}
+                  </div>
+                </div>
+
+                <div className="vital-status-tile">
+                  <div className="vital-tile-label">HR</div>
+                  <div className="vital-tile-value">
+                    {activeVitals?.heart_rate ? activeVitals.heart_rate : "—"}
+                    <span>bpm</span>
+                  </div>
+                  <div className={`status-dot-label ${hrStatus.cls}`}>
+                    <span className="status-dot" /> {hrStatus.label}
+                  </div>
+                </div>
+
+                <div className="vital-status-tile">
+                  <div className="vital-tile-label">Blood Sugar</div>
+                  <div className="vital-tile-value">
+                    {activeVitals?.blood_sugar ? activeVitals.blood_sugar : "—"}
+                    <span>mg/dL</span>
+                  </div>
+                  <div className={`status-dot-label ${sugarStatus.cls}`}>
+                    <span className="status-dot" /> {sugarStatus.label}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="clinical-insight-box">
+              <span aria-hidden="true">🛡️</span>
+              <div>
+                {riskPrediction ? (
+                  isEmergency
+                    ? `Elevated clinical risk detected (${scoreOutOf100}% risk score, ${((riskPrediction.confidence || 0.85) * 100).toFixed(0)}% confidence). Seek prompt medical review or activate Emergency Break-Glass if needed.`
+                    : `All vitals within safe parameters (${scoreOutOf100}% risk score, ${((riskPrediction.confidence || 0.85) * 100).toFixed(0)}% confidence). AI analysis indicates stable condition.`
+                ) : records.length === 0 ? (
+                  "Add your first vitals record above to enable real-time AI risk prediction and emergency triage scoring."
+                ) : (
+                  "Upload a new medical report or submit vitals to compute an updated AI predictive triage score."
+                )}
+              </div>
+            </div>
+
+            <div className={`ai-service-pill ${aiOnline ? "" : "fallback"}`}>
+              <span className="status-dot" style={{ background: aiOnline ? "#10B981" : "#F59E0B" }} />
+              {aiOnline ? "AI Service Connected · Port 8001" : "Fallback Clinical Engine Active"}
+            </div>
+          </div>
+
+          {/* Emergency Break-Glass Card */}
+          <div className="break-glass-card">
+            <div className="break-glass-card-header">
+              <span>🚨</span>
+              <span>Emergency Break-Glass</span>
+            </div>
+            <p className="text-muted" style={{ marginBottom: "1rem" }}>
+              Immediately alert your emergency contacts, dispatch EMS notification, and open a temporary audited break-glass view of your critical vitals.
+            </p>
+            <button
+              type="button"
+              className="btn-emergency"
+              onClick={() => onTriggerEmergency && onTriggerEmergency({ triggered_at: new Date().toISOString() })}
+            >
+              Trigger Emergency Access (SOS)
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

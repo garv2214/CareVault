@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "../services/api";
 
+const BREAK_GLASS_WINDOW_SECONDS = 2 * 60 * 60; // 2 hours
+
+function formatCountdown(totalSeconds) {
+  const hrs = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
+  const mins = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+  const secs = String(totalSeconds % 60).padStart(2, "0");
+  return `${hrs}:${mins}:${secs} remaining`;
+}
+
 export default function EmergencyAccess({
   user,
   wallet,
@@ -13,13 +22,24 @@ export default function EmergencyAccess({
   const [summary, setSummary] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [sessionActive, setSessionActive] = useState(Boolean(emergencyTriggered));
+  const [secondsLeft, setSecondsLeft] = useState(BREAK_GLASS_WINDOW_SECONDS);
   const contract = wallet?.contract;
 
   useEffect(() => {
     if (emergencyTriggered) {
       setReason((prev) => prev || "SOS button activated by patient");
+      setSessionActive(true);
     }
   }, [emergencyTriggered]);
+
+  useEffect(() => {
+    if (!sessionActive) return undefined;
+    const interval = setInterval(() => {
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [sessionActive]);
 
   const loadAuditLogs = useCallback(async (targetPatientId) => {
     const id = targetPatientId || user?.patientId;
@@ -63,6 +83,9 @@ export default function EmergencyAccess({
         await api.triggerEmergency({ patientId, reason, location: "Emergency access screen" });
       }
 
+      setSessionActive(true);
+      setSecondsLeft(BREAK_GLASS_WINDOW_SECONDS);
+
       const response = await api.getEmergencySummary(patientId);
       if (response.success) setSummary(response.summary);
       loadAuditLogs(patientId);
@@ -75,62 +98,94 @@ export default function EmergencyAccess({
 
   return (
     <div className="dashboard emergency-dashboard">
-      <div className="dashboard-header">
-        <h2>🚨 Emergency Access</h2>
-      </div>
-
-      <div className="break-glass-info" role="note">
-        <strong>Break-Glass Emergency Protocol:</strong> Grants time-limited access to critical patient vitals
-        during life-threatening situations. Every emergency request and record lookup is permanently recorded in
-        the immutable on-chain &amp; system audit trail.
-      </div>
-
-      {emergencyTriggered && (
-        <div className="emergency-alert-banner">
-          Emergency alert has been triggered. Contacts and ambulance service have been notified.
+      <div className="emergency-panel">
+        <div className="emergency-panel-header">
+          <h2>⚠ BREAK-GLASS EMERGENCY ACCESS</h2>
+          {sessionActive && (
+            <span className="audit-badge audit-badge-danger">SESSION ACTIVE</span>
+          )}
         </div>
-      )}
 
-      <div className="emergency-form">
+        <div className="break-glass-info" role="note">
+          <strong>Break-Glass Emergency Protocol — CRITICAL ACCESS REQUESTED:</strong> Temporary 2-hour
+          medical team access window to critical patient vitals. A permanent, immutable on-chain audit log
+          entry is written to <span className="mono">HealthRecord.sol</span>.
+        </div>
+
+        {emergencyTriggered && (
+          <div className="emergency-alert-banner">
+            Emergency alert has been triggered. Contacts and ambulance service have been notified.
+          </div>
+        )}
+
         <div className="form-group">
-          <label>Patient ID</label>
-          <input value={patientId} onChange={(e) => setPatientId(e.target.value)} placeholder="Patient ID" required />
+          <label htmlFor="emergency-patient-id">Patient ID</label>
+          <input
+            id="emergency-patient-id"
+            value={patientId}
+            onChange={(e) => setPatientId(e.target.value)}
+            placeholder="Patient ID"
+            required
+          />
         </div>
+
         <div className="form-group">
-          <label>Emergency Reason</label>
-          <textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g., Patient unconscious, cardiac arrest" rows="3" required />
+          <label htmlFor="emergency-reason">Emergency Reason</label>
+          <textarea
+            id="emergency-reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g., Patient unresponsive, ER triage, cardiac emergency"
+            rows="3"
+            required
+          />
         </div>
-        <button onClick={handleEmergencyAccess} disabled={loading || !patientId || !reason} className="btn-emergency">
+
+        <button
+          type="button"
+          onClick={handleEmergencyAccess}
+          disabled={loading || !patientId || !reason}
+          className="btn-emergency"
+        >
           {loading
-            ? "Accessing..."
+            ? "Authorizing..."
             : sosDispatchedFor && sosDispatchedFor === patientId
               ? "🚨 Load Emergency Summary (SOS Dispatched)"
-              : "🚨 Trigger Emergency Access"}
+              : "Confirm & Authorize Access"}
         </button>
+
+        {sessionActive && (
+          <div className="countdown-timer" role="timer" aria-live="off">
+            {formatCountdown(secondsLeft)}
+          </div>
+        )}
       </div>
 
       {summary && (
         <div className="emergency-summary">
-          <h3>Emergency Summary</h3>
+          <h3>Emergency Clinical Summary</h3>
           <div className="summary-content">
-            <p><strong>Patient:</strong> {summary.patientId}</p>
-            <p><strong>Status:</strong> {summary.quickSummary}</p>
+            <p>
+              <strong>Patient:</strong> <span className="mono">{summary.patientId}</span> ·{" "}
+              <strong>Status:</strong> {summary.quickSummary}
+            </p>
             {summary.aiAssessment && (
               <div className="summary-data">
                 <h4>AI Assessment</h4>
-                <p>Prediction: <strong>{summary.aiAssessment.prediction}</strong></p>
-                <p>Risk Level: {summary.aiAssessment.risk_level}</p>
+                <p>Prediction: <strong>{summary.aiAssessment.prediction}</strong> · Risk Level: <strong>{summary.aiAssessment.risk_level}</strong></p>
               </div>
             )}
             {summary.emergencyContacts?.length > 0 && (
               <div className="summary-data">
                 <h4>Notified Contacts</h4>
-                {summary.emergencyContacts.map((c) => <p key={c.id}>{c.name}: {c.phone}</p>)}
+                {summary.emergencyContacts.map((c) => (
+                  <p key={c.id}>{c.name}: <span className="mono">{c.phone}</span></p>
+                ))}
               </div>
             )}
             {summary.decryptedSample && (
               <div className="summary-data">
-                <h4>Latest Vitals</h4>
+                <h4>Latest Decrypted Vitals</h4>
                 <pre>{JSON.stringify(summary.decryptedSample, null, 2)}</pre>
               </div>
             )}
@@ -155,13 +210,13 @@ export default function EmergencyAccess({
                   <span className={`audit-badge ${String(entry.action || "").includes("EMERGENCY") || String(entry.action || "").includes("BREAK_GLASS") ? "audit-badge-danger" : ""}`}>
                     {entry.action}
                   </span>
-                  <span className="text-muted">
+                  <span className="text-muted mono">
                     {entry.timestamp ? new Date(entry.timestamp).toLocaleString() : ""}
                   </span>
                 </div>
                 {entry.detail && <p className="audit-detail">{entry.detail}</p>}
                 <small className="text-muted">
-                  Actor: {entry.actor || "system"} · Source: {entry.source || "audit"}
+                  Actor: <span className="mono">{entry.actor || "system"}</span> · Source: {entry.source || "audit"}
                 </small>
               </div>
             ))}

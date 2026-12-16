@@ -20,6 +20,32 @@ function getDefaultTab(role) {
   return "home";
 }
 
+function ShieldLogo() {
+  return (
+    <div className="brand-logo" aria-hidden="true">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+        <path
+          d="M12 2L4 5.5V11.5C4 16.8 7.4 21.4 12 23C16.6 21.4 20 16.8 20 11.5V5.5L12 2Z"
+          stroke="#ffffff"
+          strokeWidth="1.8"
+          fill="rgba(255,255,255,0.14)"
+        />
+        <path d="M12 8V15M8.5 11.5H15.5" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    </div>
+  );
+}
+
+function getInitials(name) {
+  if (!name) return "CV";
+  return name
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join("");
+}
+
 function App() {
   const [authStep, setAuthStep] = useState("login");
   const [phone, setPhone] = useState("");
@@ -99,10 +125,19 @@ function App() {
     return (
       <div className="App auth-screen">
         <div className="auth-header">
-          <h1>🏥 CareVault</h1>
-          <p>Decentralized Health Records & Emergency Access</p>
+          <ShieldLogo />
+          <h1>CareVault</h1>
+          <p>Decentralized Health Records &amp; Emergency Access</p>
         </div>
-        {authStep === "login" && <Login onOtpSent={(p, code) => { setPhone(p); setDevOtp(code || ""); setAuthStep("otp"); }} />}
+        {authStep === "login" && (
+          <Login
+            onOtpSent={(p, code) => {
+              setPhone(p);
+              setDevOtp(code || "");
+              setAuthStep("otp");
+            }}
+          />
+        )}
         {authStep === "otp" && (
           <OTPVerify
             phone={phone}
@@ -134,27 +169,50 @@ function App() {
 
   return (
     <div className="App">
-      <header className="app-header">
-        <div className="header-content">
-          <h1>🏥 CareVault</h1>
-          <p className="subtitle">Welcome, {user.name} ({user.role})</p>
-        </div>
-        <div className="header-actions">
-          <WalletConnect onConnect={setWallet} onDisconnect={() => setWallet(null)} />
-          <button className="btn-disconnect" onClick={handleLogout}>Logout</button>
+      <header className="app-navbar">
+        <div className="navbar-inner">
+          <div className="brand-group">
+            <ShieldLogo />
+            <div className="brand-text">
+              <h1>CareVault</h1>
+              <span className="brand-subtitle">Decentralized Health Records</span>
+            </div>
+          </div>
+
+          <nav className="navbar-tabs" aria-label="Primary Navigation">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                className={activeTab === t.id ? "nav-btn active" : "nav-btn"}
+                onClick={() => setActiveTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="navbar-right">
+            <WalletConnect onConnect={setWallet} onDisconnect={() => setWallet(null)} />
+            <div className="user-pill">
+              <div className="user-avatar" aria-hidden="true">{getInitials(user?.name)}</div>
+              <div className="user-pill-info">
+                <span className="user-pill-name">{user?.name}</span>
+                <span className="user-pill-role">({user?.role})</span>
+              </div>
+            </div>
+            <button className="btn-logout" onClick={handleLogout}>Logout</button>
+          </div>
         </div>
       </header>
 
-      <nav className="app-nav">
-        {tabs.map((t) => (
-          <button key={t.id} className={activeTab === t.id ? "nav-btn active" : "nav-btn"} onClick={() => setActiveTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </nav>
-
       <main className="app-main">
-        {activeTab === "home" && <PatientDashboard user={user} wallet={wallet} />}
+        {activeTab === "home" && (
+          <PatientDashboard
+            user={user}
+            wallet={wallet}
+            onTriggerEmergency={handleEmergencyTrigger}
+          />
+        )}
         {activeTab === "doctor" && <DoctorDashboard user={user} wallet={wallet} />}
         {activeTab === "discover" && <Discovery user={user} onBookDoctor={handleBookDoctor} />}
         {activeTab === "appointments" && (
@@ -180,7 +238,7 @@ function App() {
       <EmergencyButton user={user} onEmergency={handleEmergencyTrigger} />
 
       <footer className="app-footer">
-        <p>Powered by Blockchain · IPFS · AI · Secure Health Platform</p>
+        <p>CareVault · Powered by Ethereum Smart Contracts · IPFS · Predictive AI Triage</p>
       </footer>
     </div>
   );
