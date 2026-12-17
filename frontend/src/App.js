@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import "./App.css";
 import { api } from "./services/api";
+import { clickAudio } from "./utils/clickSound";
+import CareVaultIntro, { CareVaultCubeEmblem } from "./components/CareVaultIntro";
 import WalletConnect from "./components/WalletConnect";
 import Login from "./components/Login";
 import OTPVerify from "./components/OTPVerify";
@@ -20,22 +22,6 @@ function getDefaultTab(role) {
   return "home";
 }
 
-function ShieldLogo() {
-  return (
-    <div className="brand-logo" aria-hidden="true">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-        <path
-          d="M12 2L4 5.5V11.5C4 16.8 7.4 21.4 12 23C16.6 21.4 20 16.8 20 11.5V5.5L12 2Z"
-          stroke="#ffffff"
-          strokeWidth="1.8"
-          fill="rgba(255,255,255,0.14)"
-        />
-        <path d="M12 8V15M8.5 11.5H15.5" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" />
-      </svg>
-    </div>
-  );
-}
-
 function getInitials(name) {
   if (!name) return "CV";
   return name
@@ -46,7 +32,36 @@ function getInitials(name) {
     .join("");
 }
 
+function shouldPlayIntroInitially() {
+  if (process.env.NODE_ENV === "test") return false;
+  if (typeof window === "undefined") return false;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return false;
+  }
+  try {
+    if (sessionStorage.getItem("cv_intro_seen") === "1") return false;
+    sessionStorage.setItem("cv_intro_seen", "1");
+  } catch {
+    // ignore storage restrictions
+  }
+  return true;
+}
+
+function HudCorners() {
+  return (
+    <>
+      <span className="hud-corner hud-corner--tl" aria-hidden="true" />
+      <span className="hud-corner hud-corner--tr" aria-hidden="true" />
+      <span className="hud-corner hud-corner--bl" aria-hidden="true" />
+      <span className="hud-corner hud-corner--br" aria-hidden="true" />
+    </>
+  );
+}
+
 function App() {
+  const [showIntro, setShowIntro] = useState(() => shouldPlayIntroInitially());
+  const [soundEnabled, setSoundEnabled] = useState(() => clickAudio.enabled);
+  const [scrollProgress, setScrollProgress] = useState(0);
   const [authStep, setAuthStep] = useState("login");
   const [phone, setPhone] = useState("");
   const [devOtp, setDevOtp] = useState("");
@@ -66,6 +81,40 @@ function App() {
       setActiveTab(getDefaultTab(saved.role));
     }
   }, []);
+
+  // Scroll progress gold bar (Portfolio parity)
+  useEffect(() => {
+    const onScroll = () => {
+      const h = document.documentElement.scrollHeight - window.innerHeight;
+      setScrollProgress(h > 0 ? Math.min(1, Math.max(0, window.scrollY / h)) : 0);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Global tactile click audio (SearchLens / Portfolio parity)
+  useEffect(() => {
+    const onPointerDown = (e) => {
+      const target = e.target?.closest?.("button, a, .record-card.clickable, .tab-btn, .upload-dropzone");
+      if (!target) return;
+      const variant = target.classList.contains("btn-primary") || target.classList.contains("btn-emergency")
+        ? "primary"
+        : target.classList.contains("nav-btn") || target.classList.contains("tab-btn")
+          ? "toggle"
+          : "soft";
+      clickAudio.play(variant);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, []);
+
+  function toggleSound() {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    clickAudio.setEnabled(next);
+    if (next) clickAudio.play("toggle");
+  }
 
   function handleLogout() {
     api.setToken(null);
@@ -124,60 +173,113 @@ function App() {
   if (authStep !== "done") {
     return (
       <div className="App auth-screen">
-        <div className="auth-header">
-          <ShieldLogo />
-          <h1>CareVault</h1>
-          <p>Decentralized Health Records &amp; Emergency Access</p>
+        <CareVaultIntro active={showIntro} onComplete={() => setShowIntro(false)} />
+
+        <div className="auth-header cv-reveal" style={{ "--stagger-delay": "40ms" }}>
+          <span className="auth-eyebrow">PATIENT-OWNED HEALTH RECORDS</span>
+          <button
+            type="button"
+            className="brand-group"
+            onClick={() => setShowIntro(true)}
+            title="Replay Care Vault HUD Intro"
+            aria-label="Replay Care Vault Intro"
+          >
+            <CareVaultCubeEmblem size={68} animated />
+          </button>
+          <h1>Care Vault</h1>
+          <p className="auth-tagline">Every Second Counts. Your Records Are Ready.</p>
+          <p className="auth-subcopy">
+            Encrypted decentralized health records, instant AI triage, and audited break-glass emergency access.
+          </p>
         </div>
-        {authStep === "login" && (
-          <Login
-            onOtpSent={(p, code) => {
-              setPhone(p);
-              setDevOtp(code || "");
-              setAuthStep("otp");
-            }}
-          />
-        )}
-        {authStep === "otp" && (
-          <OTPVerify
-            phone={phone}
-            devOtp={devOtp}
-            onBack={() => setAuthStep("login")}
-            onVerified={(data) => {
-              if (data.isNewUser) setAuthStep("profile");
-              else {
-                setUser(data.user);
-                setActiveTab(getDefaultTab(data.user?.role));
+
+        <div className="hud-card cv-reveal" style={{ "--stagger-delay": "110ms", width: "100%", maxWidth: "440px" }}>
+          <HudCorners />
+          {authStep === "login" && (
+            <Login
+              onOtpSent={(p, code) => {
+                setPhone(p);
+                setDevOtp(code || "");
+                setAuthStep("otp");
+              }}
+            />
+          )}
+          {authStep === "otp" && (
+            <OTPVerify
+              phone={phone}
+              devOtp={devOtp}
+              onBack={() => setAuthStep("login")}
+              onVerified={(data) => {
+                if (data.isNewUser) setAuthStep("profile");
+                else {
+                  setUser(data.user);
+                  setActiveTab(getDefaultTab(data.user?.role));
+                  setAuthStep("done");
+                }
+              }}
+            />
+          )}
+          {authStep === "profile" && (
+            <ProfileSetup
+              phone={phone}
+              onComplete={(u) => {
+                setUser(u);
+                setActiveTab(getDefaultTab(u?.role));
                 setAuthStep("done");
-              }
-            }}
-          />
-        )}
-        {authStep === "profile" && (
-          <ProfileSetup
-            phone={phone}
-            onComplete={(u) => {
-              setUser(u);
-              setActiveTab(getDefaultTab(u?.role));
-              setAuthStep("done");
-            }}
-          />
-        )}
+              }}
+            />
+          )}
+        </div>
+
+        <div className="auth-value-grid cv-reveal" style={{ "--stagger-delay": "180ms" }} aria-label="Care Vault Highlights">
+          <div className="auth-value-card hud-card">
+            <HudCorners />
+            <span className="value-icon value-icon-teal">🔐</span>
+            <h3>Encrypted &amp; On-Chain</h3>
+            <p>AES-256 encrypted records pinned to IPFS with verifiable smart-contract integrity.</p>
+          </div>
+          <div className="auth-value-card hud-card">
+            <HudCorners />
+            <span className="value-icon value-icon-blue">🤖</span>
+            <h3>Instant AI Triage &amp; OCR</h3>
+            <p>Upload PDFs or scans to auto-fill vitals and receive predictive emergency risk scoring.</p>
+          </div>
+          <div className="auth-value-card hud-card">
+            <HudCorners />
+            <span className="value-icon value-icon-crimson">🚨</span>
+            <h3>Break-Glass Ready</h3>
+            <p>Time-limited emergency access and instant SOS alerts backed by an immutable audit trail.</p>
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="App">
+      <CareVaultIntro active={showIntro} onComplete={() => setShowIntro(false)} />
+      <div
+        className="cv-scroll-progress"
+        style={{ transform: `scaleX(${scrollProgress})` }}
+        aria-hidden="true"
+      />
+
       <header className="app-navbar">
         <div className="navbar-inner">
-          <div className="brand-group">
-            <ShieldLogo />
-            <div className="brand-text">
-              <h1>CareVault</h1>
-              <span className="brand-subtitle">Decentralized Health Records</span>
+          <button
+            type="button"
+            className="brand-group"
+            onClick={() => setShowIntro(true)}
+            title="Click to replay Care Vault HUD opening sequence"
+          >
+            <div className="brand-logo">
+              <CareVaultCubeEmblem size={26} />
             </div>
-          </div>
+            <div className="brand-text">
+              <h1>Care Vault</h1>
+              <span className="brand-subtitle">Every Second Counts. Your Records Are Ready.</span>
+            </div>
+          </button>
 
           <nav className="navbar-tabs" aria-label="Primary Navigation">
             {tabs.map((t) => (
@@ -200,6 +302,27 @@ function App() {
                 <span className="user-pill-role">({user?.role})</span>
               </div>
             </div>
+            <button
+              type="button"
+              className={`btn-sound-toggle ${soundEnabled ? "" : "muted"}`}
+              onClick={toggleSound}
+              title={soundEnabled ? "Mute UI click sounds" : "Enable UI click sounds"}
+              aria-label={soundEnabled ? "Mute UI click sounds" : "Enable UI click sounds"}
+            >
+              {soundEnabled ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </svg>
+              )}
+            </button>
             <button className="btn-logout" onClick={handleLogout}>Logout</button>
           </div>
         </div>
@@ -238,7 +361,7 @@ function App() {
       <EmergencyButton user={user} onEmergency={handleEmergencyTrigger} />
 
       <footer className="app-footer">
-        <p>CareVault · Powered by Ethereum Smart Contracts · IPFS · Predictive AI Triage</p>
+        <p>Care Vault — Every Second Counts. Your Records Are Ready. · Web3 Solidity · IPFS · Predictive AI</p>
       </footer>
     </div>
   );

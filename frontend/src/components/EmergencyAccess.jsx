@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "../services/api";
+import EmergencyClinicalBrief from "./EmergencyClinicalBrief";
 
 const BREAK_GLASS_WINDOW_SECONDS = 2 * 60 * 60; // 2 hours
 
@@ -20,6 +21,7 @@ export default function EmergencyAccess({
   const [patientId, setPatientId] = useState(user?.patientId || "");
   const [reason, setReason] = useState(emergencyTriggered ? "SOS button activated by patient" : "");
   const [summary, setSummary] = useState(null);
+  const [emergencyBrief, setEmergencyBrief] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [sessionActive, setSessionActive] = useState(Boolean(emergencyTriggered));
@@ -77,17 +79,32 @@ export default function EmergencyAccess({
 
       // Avoid double-triggering emergency alerts if the floating SOS button already dispatched them
       const alreadyDispatchedBySos = sosDispatchedFor && sosDispatchedFor === patientId;
+      let triggerBrief = null;
       if (alreadyDispatchedBySos) {
         if (onConsumeSos) onConsumeSos();
       } else {
-        await api.triggerEmergency({ patientId, reason, location: "Emergency access screen" });
+        const triggerResp = await api.triggerEmergency({ patientId, reason, location: "Emergency access screen" });
+        triggerBrief = triggerResp?.emergencyBrief || null;
       }
 
       setSessionActive(true);
       setSecondsLeft(BREAK_GLASS_WINDOW_SECONDS);
 
-      const response = await api.getEmergencySummary(patientId);
-      if (response.success) setSummary(response.summary);
+      try {
+        const response = await api.getEmergencySummary(patientId);
+        if (response?.success) {
+          setSummary(response.summary);
+          setEmergencyBrief(response.summary?.emergencyBrief || response.emergencyBrief || triggerBrief);
+        } else if (triggerBrief) {
+          setEmergencyBrief(triggerBrief);
+        }
+      } catch (summaryErr) {
+        if (triggerBrief) {
+          setEmergencyBrief(triggerBrief);
+        } else {
+          throw summaryErr;
+        }
+      }
       loadAuditLogs(patientId);
     } catch (err) {
       alert("Error: " + err.message);
@@ -98,7 +115,11 @@ export default function EmergencyAccess({
 
   return (
     <div className="dashboard emergency-dashboard">
-      <div className="emergency-panel">
+      <div className="emergency-panel hud-card cv-reveal" style={{ "--stagger-delay": "50ms" }}>
+        <span className="hud-corner hud-corner--tl" aria-hidden="true" />
+        <span className="hud-corner hud-corner--tr" aria-hidden="true" />
+        <span className="hud-corner hud-corner--bl" aria-hidden="true" />
+        <span className="hud-corner hud-corner--br" aria-hidden="true" />
         <div className="emergency-panel-header">
           <h2>⚠ BREAK-GLASS EMERGENCY ACCESS</h2>
           {sessionActive && (
@@ -160,6 +181,14 @@ export default function EmergencyAccess({
           </div>
         )}
       </div>
+
+      {(emergencyBrief || summary?.emergencyBrief) && (
+        <EmergencyClinicalBrief
+          brief={emergencyBrief || summary?.emergencyBrief}
+          patientId={summary?.patientId || patientId}
+          medications={summary?.activeMedications}
+        />
+      )}
 
       {summary && (
         <div className="emergency-summary">

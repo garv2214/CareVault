@@ -24,7 +24,7 @@ export default function ProfileSetup({ phone, onComplete }) {
   return (
     <div className="auth-card">
       <h2>Complete Your Profile</h2>
-      <p className="auth-subtitle">Set up your CareVault account</p>
+      <p className="auth-subtitle">Set up your Care Vault account — ready whenever every second counts</p>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label>Full Name</label>

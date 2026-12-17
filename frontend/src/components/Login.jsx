@@ -22,8 +22,8 @@ export default function Login({ onOtpSent }) {
 
   return (
     <div className="auth-card">
-      <h2>Welcome to CareVault</h2>
-      <p className="auth-subtitle">Enter your mobile number to get started</p>
+      <h2>Welcome to Care Vault</h2>
+      <p className="auth-subtitle">Sign in with your mobile number to access your encrypted health vault</p>
       <form onSubmit={handleSendOtp}>
         <div className="form-group">
           <label>Mobile Number</label>

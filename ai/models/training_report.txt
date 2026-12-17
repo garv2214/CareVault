@@ -1,0 +1,20 @@
+================================================================================
+                    EMERGENCY PREDICTION MODEL - TRAINING REPORT
+================================================================================
+Total Samples: 6000
+Emergency Cases: 3000
+Stable Cases: 3000
+Features (21): age, weight_kg, heart_rate, blood_pressure_systolic, blood_pressure_diastolic, oxygen_saturation, temperature, respiration_rate, pain_level, consciousness_score, num_conditions, blood_sugar, wbc, hemoglobin, platelets, creatinine, potassium, alt, ph, pco2, lactate
+Best Model: RandomForest (F1=1.0000, CV-F1=1.0000)
+
+Top Feature Importances:
+  - heart_rate: 0.2673
+  - respiration_rate: 0.2012
+  - lactate: 0.0867
+  - ph: 0.0768
+  - oxygen_saturation: 0.0738
+  - potassium: 0.0516
+  - platelets: 0.0469
+  - num_conditions: 0.0393
+  - blood_pressure_systolic: 0.0366
+  - creatinine: 0.0213

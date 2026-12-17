@@ -9,6 +9,9 @@ from health_ai_module.utils.record_extractor import (
     parse_medical_text,
     extract_record_from_bytes,
     is_tesseract_available,
+    mask_header_pii,
+    _preprocess_image_bytes,
+    CV2_AVAILABLE,
 )
 
 
@@ -146,3 +149,161 @@ def test_extract_image_ocr_runs_cleanly_when_tesseract_available():
     assert "extracted" in res
     assert "recognizedFields" in res
     assert "warnings" in res
+
+
+def test_parse_cbc_report_extracts_lab_metrics_and_category():
+    sample = """
+    COMPLETE BLOOD COUNT
+    Hemoglobin: 9.2 g/dL
+    Total Leucocyte Count: 12,400 /uL
+    Platelet Count: 1,20,000
+    Neutrophils: 82%
+    """
+    extracted, recognized = parse_medical_text(sample)
+    assert extracted["documentCategory"] == "CBC"
+    labs = extracted["labMetrics"]
+    assert labs["hemoglobin"] == 9.2
+    assert labs["wbc"] == 12400.0
+    assert labs["platelets"] == 120000.0
+    assert labs["neutrophils"] == 82.0
+    assert "labMetrics" not in recognized
+    assert {"wbc", "hemoglobin", "platelets", "neutrophils"}.issubset(set(recognized))
+
+
+def test_parse_kft_lft_report_extracts_lab_metrics():
+    sample = """
+    KIDNEY FUNCTION TEST
+    Urea: 78 mg/dL
+    Serum Creatinine: 2.4 mg/dL
+    Sodium: 132 mEq/L
+    Potassium: 5.8 mEq/L
+    LIVER FUNCTION TEST
+    Total Bilirubin: 2.1 mg/dL
+    ALT/SGPT: 245 U/L
+    AST/SGOT: 210 U/L
+    Albumin: 3.1 g/dL
+    """
+    extracted, _ = parse_medical_text(sample)
+    assert extracted["documentCategory"] == "KFT/LFT"
+    labs = extracted["labMetrics"]
+    assert labs["urea"] == 78.0
+    assert labs["creatinine"] == 2.4
+    assert labs["sodium"] == 132.0
+    assert labs["potassium"] == 5.8
+    assert labs["bilirubinTotal"] == 2.1
+    assert labs["alt"] == 245.0
+    assert labs["ast"] == 210.0
+    assert labs["albumin"] == 3.1
+    # Urea/bilirubin in mg/dL must not be mistaken for blood sugar
+    assert extracted["bloodSugar"] is None
+
+
+def test_parse_abg_report_extracts_spo2_and_blood_gas_metrics():
+    sample = """
+    ARTERIAL BLOOD GAS
+    pH: 7.26
+    pCO2: 55 mmHg
+    pO2: 62 mmHg
+    HCO3: 19 mEq/L
+    Lactate: 3.4 mmol/L
+    SpO2: 88% on RA
+    """
+    extracted, recognized = parse_medical_text(sample)
+    assert extracted["documentCategory"] == "ABG"
+    assert extracted["spo2"] == 88
+    assert "spo2" in recognized
+    labs = extracted["labMetrics"]
+    assert labs["ph"] == 7.26
+    assert labs["pco2"] == 55.0
+    assert labs["po2"] == 62.0
+    assert labs["hco3"] == 19.0
+    assert labs["lactate"] == 3.4
+
+
+def test_parse_ecg_report_captures_summary_and_category():
+    sample = """
+    ECG REPORT
+    ECG Impression: Abnormal ECG
+    ST-T abnormality noted in leads II, III, aVF
+    QTc: 480 ms
+    """
+    extracted, recognized = parse_medical_text(sample)
+    assert extracted["documentCategory"] == "ECG"
+    assert "Abnormal ECG" in extracted["labMetrics"]["ecgSummary"]
+    assert "ecgSummary" in recognized
+
+
+def test_spo2_variants_are_parsed():
+    for text, expected in [
+        ("SpO2: 94%", 94),
+        ("SPO2: 48% on RA", 48),
+        ("SO2c 91%", 91),
+    ]:
+        extracted, _ = parse_medical_text(text)
+        assert extracted["spo2"] == expected
+
+
+def test_mask_header_pii_redacts_identifiers_but_keeps_clinical_values():
+    text = (
+        "Patient Name: Ramesh Kumar\n"
+        "UHID: 12345678\n"
+        "Mobile: 9876543210\n"
+        "Address: 12 MG Road, Mumbai\n"
+        "BP: 132/84 mmHg\n"
+    )
+    masked = mask_header_pii(text)
+    assert "Ramesh Kumar" not in masked
+    assert "12345678" not in masked
+    assert "9876543210" not in masked
+    assert "MG Road" not in masked
+    assert "BP: 132/84 mmHg" in masked
+
+
+def test_extract_record_from_pdf_masks_pii_in_raw_text():
+    pdf_bytes = _build_minimal_pdf(
+        "Patient Name: Sita Devi\nUHID: 99887766\nMobile: 9123456780\n"
+        "LAB REPORT\nBP: 122/78 mmHg\nHeart Rate: 74 bpm\n"
+    )
+    res = extract_record_from_bytes(pdf_bytes, filename="lab.pdf", content_type="application/pdf")
+    assert "Sita Devi" not in res["rawText"]
+    assert "99887766" not in res["rawText"]
+    assert "9123456780" not in res["rawText"]
+    assert res["extracted"]["bloodPressure"] == "122/78"
+    assert res["extracted"]["heartRate"] == 74
+
+
+@pytest.mark.skipif(not CV2_AVAILABLE, reason="OpenCV not installed")
+def test_opencv_preprocessing_returns_enhanced_image():
+    # Build a slightly rotated synthetic lab slip to exercise deskew + threshold.
+    img = Image.new("RGB", (420, 220), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.text((20, 40), "Hemoglobin: 11.4 g/dL", fill="black")
+    draw.text((20, 80), "Platelets: 180000", fill="black")
+    rotated = img.rotate(4, expand=True, fillcolor="white")
+    buf = io.BytesIO()
+    rotated.save(buf, format="PNG")
+
+    warnings = []
+    processed = _preprocess_image_bytes(buf.getvalue(), warnings)
+    assert processed is not None
+    assert processed.size == rotated.size
+    assert processed.mode in ("L", "RGB")
+
+
+def test_low_spo2_elevates_critical_triage_risk():
+    from health_ai_module.predictive_analytics.emergency_predictor import EmergencyPredictor
+
+    critical_score, critical_notes = EmergencyPredictor.critical_overrides(0.05, {"spo2": 85})
+    assert critical_score >= 0.8
+    assert any("spo2" in note.lower() for note in critical_notes)
+
+    moderate_score, moderate_notes = EmergencyPredictor.critical_overrides(0.05, {"spo2": 92})
+    assert moderate_score >= 0.4
+    assert moderate_score < 0.8
+    assert any("spo2" in note.lower() for note in moderate_notes)
+
+    lab_score, lab_notes = EmergencyPredictor.critical_overrides(
+        0.05, {"spo2": 98, "labMetrics": {"pco2": 58, "ph": 7.22, "lactate": 3.5, "potassium": 6.1, "alt": 260}}
+    )
+    assert lab_score >= 0.7
+    assert len(lab_notes) >= 4

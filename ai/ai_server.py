@@ -5,7 +5,7 @@ CareVault AI Server - FastAPI service for predictive analytics, classification, 
 import os
 import sys
 import logging
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,6 +16,7 @@ import uvicorn
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from health_ai_module.predictive_analytics.emergency_predictor import EmergencyPredictor
+from health_ai_module.predictive_analytics.emergency_brief import generate_emergency_brief
 from health_ai_module.data_classifications.tabular_classifier import HealthDataClassifier
 from health_ai_module.federated_learning.federated_learning import FederatedTrainer
 from health_ai_module.federated_learning.node_manager import NodeManager
@@ -55,6 +56,8 @@ class VitalsInput(BaseModel):
     blood_pressure_diastolic: Optional[float] = 80
     blood_pressure: Optional[str] = "120/80"
     oxygen_saturation: Optional[float] = 98
+    spo2: Optional[float] = None
+    labMetrics: Optional[Dict] = None
     temperature: Optional[float] = 37.0
     respiration_rate: Optional[float] = 16
     pain_level: Optional[float] = 0
@@ -66,6 +69,13 @@ class VitalsInput(BaseModel):
 
 class ClassifyInput(BaseModel):
     features: Dict
+
+
+class EmergencyBriefInput(BaseModel):
+    records: List[Dict] = []
+    medications: Optional[List[Dict]] = []
+    reason: Optional[str] = ""
+    patientId: Optional[str] = None
 
 
 @app.on_event("startup")
@@ -119,8 +129,13 @@ async def extract_record(file: UploadFile = File(...)):
 
 @app.post("/predict")
 async def predict(vitals: VitalsInput):
-    data = vitals.model_dump()
-    normalized = preprocessor.normalize_vitals(data)
+    raw_data = vitals.model_dump()
+    normalized = preprocessor.normalize_vitals(raw_data)
+    # Preserve raw SpO2 for NEWS2 and critical clinical guardrails (e.g. SpO2 < 75%)
+    if raw_data.get("spo2") is not None:
+        normalized["spo2"] = raw_data["spo2"]
+    elif raw_data.get("oxygen_saturation") is not None:
+        normalized["spo2"] = raw_data["oxygen_saturation"]
 
     if predictor and getattr(predictor, 'is_trained', False):
         try:
@@ -131,13 +146,31 @@ async def predict(vitals: VitalsInput):
                 "prediction": explanation["prediction"],
                 "risk_label": explanation["prediction"],
                 "risk_probability": explanation["risk_score"],
+                "news2_score": explanation.get("news2_score", 0),
+                "news2_breakdown": explanation.get("news2_breakdown", {}),
                 "confidence": explanation["confidence"],
+                "clinical_notes": explanation.get("clinical_notes", []),
+                "warnings": explanation.get("clinical_notes", []),
                 "source": "ml-model",
             }
         except Exception as e:
             logger.warning(f"ML prediction failed, using fallback: {e}")
 
     return _rule_based_predict(normalized)
+
+
+@app.post("/emergency-brief")
+async def emergency_brief(payload: EmergencyBriefInput):
+    try:
+        return generate_emergency_brief(
+            records=payload.records,
+            medications=payload.medications or [],
+            reason=payload.reason or "",
+            predictor=predictor,
+        )
+    except Exception as e:
+        logger.error(f"Emergency brief generation error: {e}")
+        raise HTTPException(status_code=500, detail="Failed to generate emergency clinical brief")
 
 
 @app.post("/classify")
@@ -173,22 +206,21 @@ async def receive_device_data(patient_id: str, device_type: str, readings: Dict)
 
 
 def _rule_based_predict(data: Dict) -> Dict:
-    risk = 0.0
+    news2_score, news2_breakdown = EmergencyPredictor.compute_news2(data)
+    base_risk = 0.0
     hr = data.get("heart_rate", 80)
     sys = data.get("blood_pressure_systolic", 120)
-    o2 = data.get("oxygen_saturation", 98)
     temp = data.get("temperature", 37.0)
     pain = data.get("pain_level", 0)
     consciousness = data.get("consciousness_score", 10)
 
-    if hr > 120 or hr < 50: risk += 0.2
-    if sys > 180: risk += 0.25
-    if o2 < 92: risk += 0.3
-    if temp > 38.5 or temp < 36: risk += 0.15
-    if pain >= 8: risk += 0.15
-    if consciousness < 7: risk += 0.25
+    if hr > 120 or hr < 50: base_risk += 0.2
+    if sys > 180 or sys < 90: base_risk += 0.25
+    if temp > 38.5 or temp < 36: base_risk += 0.15
+    if pain >= 8: base_risk += 0.15
+    if consciousness < 7: base_risk += 0.25
 
-    risk = min(risk, 1.0)
+    risk, clinical_notes = EmergencyPredictor.critical_overrides(min(base_risk, 1.0), data)
     prediction = "EMERGENCY" if risk > 0.5 else "STABLE"
     level = "CRITICAL" if risk > 0.8 else "HIGH" if risk > 0.6 else "MODERATE" if risk > 0.4 else "LOW"
 
@@ -198,7 +230,11 @@ def _rule_based_predict(data: Dict) -> Dict:
         "prediction": prediction,
         "risk_label": prediction,
         "risk_probability": risk,
+        "news2_score": news2_score,
+        "news2_breakdown": news2_breakdown,
         "confidence": 0.75 + risk * 0.2,
+        "clinical_notes": clinical_notes,
+        "warnings": clinical_notes,
         "source": "rule-based",
     }
 

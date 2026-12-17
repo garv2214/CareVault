@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "../services/api";
+import VitalsTrends from "./VitalsTrends";
+import EmergencyClinicalBrief from "./EmergencyClinicalBrief";
+import { LAB_METRIC_ORDER, LAB_METRIC_META, formatLabValue, getLabAbnormalities } from "../utils/vitals";
 
 export default function DoctorDashboard({ user, wallet }) {
   const [records, setRecords] = useState([]);
@@ -9,6 +12,10 @@ export default function DoctorDashboard({ user, wallet }) {
   const [accessError, setAccessError] = useState("");
   const [lastCheckTime, setLastCheckTime] = useState(null);
   const [schedule, setSchedule] = useState(null);
+  const [emergencyBrief, setEmergencyBrief] = useState(null);
+  const [emergencyMedications, setEmergencyMedications] = useState([]);
+  const [briefLoading, setBriefLoading] = useState(false);
+  const [briefError, setBriefError] = useState("");
   const contract = wallet?.contract;
 
   const loadSchedule = useCallback(async () => {
@@ -24,6 +31,25 @@ export default function DoctorDashboard({ user, wallet }) {
   useEffect(() => {
     if (user?.doctorId) loadSchedule();
   }, [user?.doctorId, loadSchedule]);
+
+  async function loadEmergencyBrief(targetId) {
+    const id = (targetId || patientId || "").trim();
+    if (!id) return;
+    setBriefLoading(true);
+    setBriefError("");
+    try {
+      const res = await api.getEmergencySummary(id);
+      if (res?.success) {
+        setEmergencyBrief(res.summary?.emergencyBrief || res.emergencyBrief || null);
+        setEmergencyMedications(res.summary?.activeMedications || []);
+      }
+    } catch (err) {
+      setEmergencyBrief(null);
+      setBriefError(err.message || "Could not load emergency clinical brief");
+    } finally {
+      setBriefLoading(false);
+    }
+  }
 
   async function loadRecords() {
     try {
@@ -53,7 +79,10 @@ export default function DoctorDashboard({ user, wallet }) {
       setAccessGranted(has);
       setAccessChecked(true);
       setLastCheckTime(new Date());
-      if (has) loadRecords();
+      if (has) {
+        loadRecords();
+        loadEmergencyBrief(patientId.trim());
+      }
     } catch (err) {
       console.error(err);
       setAccessError(`Failed to verify on-chain access: ${err.message}`);
@@ -80,7 +109,7 @@ export default function DoctorDashboard({ user, wallet }) {
         <div>
           <h2>Doctor Dashboard</h2>
           <p className="dashboard-subtitle">
-            {user?.name || "CareVault Doctor Portal"} · On-Chain Patient Authorization &amp; Schedule
+            {user?.name || "Care Vault Doctor Portal"} · Every Second Counts. Verified On-Chain Patient Access
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={manageSlots}>
@@ -90,7 +119,11 @@ export default function DoctorDashboard({ user, wallet }) {
 
       <div className="doctor-grid">
         {/* Patient Records Request Card */}
-        <div className="cv-card">
+        <div className="cv-card hud-card cv-reveal" style={{ "--stagger-delay": "60ms" }}>
+          <span className="hud-corner hud-corner--tl" aria-hidden="true" />
+          <span className="hud-corner hud-corner--tr" aria-hidden="true" />
+          <span className="hud-corner hud-corner--bl" aria-hidden="true" />
+          <span className="hud-corner hud-corner--br" aria-hidden="true" />
           <h3>Patient Records Request</h3>
           <div className="form-group">
             <label htmlFor="doctor-patient-id">Patient ID</label>
@@ -102,14 +135,29 @@ export default function DoctorDashboard({ user, wallet }) {
                   setPatientId(e.target.value);
                   setAccessChecked(false);
                   setAccessError("");
+                  setBriefError("");
                 }}
                 placeholder="Enter patient ID"
               />
               <button type="button" onClick={checkAccess} className="btn-primary" disabled={!patientId}>
                 Check Access
               </button>
+              <button
+                type="button"
+                onClick={() => loadEmergencyBrief(patientId)}
+                className="btn-secondary"
+                disabled={!patientId || briefLoading}
+              >
+                {briefLoading ? "Loading Brief..." : "Emergency Brief"}
+              </button>
             </div>
           </div>
+
+          {briefError && (
+            <div className="inline-error-banner" role="status">
+              {briefError}
+            </div>
+          )}
 
           {accessError && (
             <div className="inline-error-banner" role="alert">
@@ -189,39 +237,97 @@ export default function DoctorDashboard({ user, wallet }) {
         </div>
       </div>
 
+      {emergencyBrief && (
+        <EmergencyClinicalBrief
+          brief={emergencyBrief}
+          patientId={patientId.trim()}
+          medications={emergencyMedications}
+        />
+      )}
+
       {/* Patient Records & Access Log Table */}
       {accessGranted && (
-        <div className="cv-card">
-          <h3>Patient Records &amp; Access Log ({records.length})</h3>
-          {records.length === 0 ? (
-            <p className="empty-state">No records found for this patient.</p>
-          ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table className="audit-table">
-                <thead>
-                  <tr>
-                    <th>Patient ID</th>
-                    <th>Uploaded</th>
-                    <th>IPFS CID</th>
-                    <th>Content Hash (SHA-256)</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.map((r) => (
-                    <tr key={r.id}>
-                      <td className="mono">{r.patientId}</td>
-                      <td>{new Date(r.uploadedAt).toLocaleString()}</td>
-                      <td><span className="ipfs-badge">{r.ipfsHash?.slice(0, 18)}...</span></td>
-                      <td className="mono text-muted">{r.contentHash ? `${r.contentHash.slice(0, 18)}...` : "—"}</td>
-                      <td><span className="verified-badge">✓ Verified</span></td>
+        <>
+          <div className="cv-card">
+            <h3>Patient Records &amp; Access Log ({records.length})</h3>
+            {records.length === 0 ? (
+              <p className="empty-state">No records found for this patient.</p>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="audit-table">
+                  <thead>
+                    <tr>
+                      <th>Patient ID</th>
+                      <th>Uploaded</th>
+                      <th>Category</th>
+                      <th>Key Vitals / Labs</th>
+                      <th>IPFS CID</th>
+                      <th>Content Hash (SHA-256)</th>
+                      <th>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                  </thead>
+                  <tbody>
+                    {records.map((r) => {
+                      const v = r.vitals || {};
+                      const spo2 = v.spo2 ?? v.oxygen_saturation;
+                      const labs = v.labMetrics && typeof v.labMetrics === "object" ? v.labMetrics : null;
+                      const labEntries = labs
+                        ? LAB_METRIC_ORDER.filter((k) => labs[k] !== undefined && labs[k] !== null && labs[k] !== "").map((k) => ({
+                            key: k,
+                            label: LAB_METRIC_META[k].label,
+                            value: formatLabValue(k, labs[k]),
+                            abnormal: getLabAbnormalities({ [k]: labs[k] }).length > 0,
+                          }))
+                        : [];
+                      const spo2Abnormal = spo2 !== undefined && spo2 !== null && spo2 !== "" && Number(spo2) < 94;
+                      return (
+                        <tr key={r.id}>
+                          <td className="mono">{r.patientId}</td>
+                          <td>{new Date(r.uploadedAt).toLocaleString()}</td>
+                          <td>
+                            {v.documentCategory && v.documentCategory !== "General" ? (
+                              <span className="doc-category-badge">{v.documentCategory}</span>
+                            ) : (
+                              <span className="text-muted">—</span>
+                            )}
+                          </td>
+                          <td>
+                            <div className="doctor-vitals-cell">
+                              {spo2 !== undefined && spo2 !== null && spo2 !== "" && (
+                                <span className={`lab-pill ${spo2Abnormal ? "lab-pill-elevated" : "lab-pill-normal"}`}>
+                                  SpO2: {spo2}%
+                                </span>
+                              )}
+                              {labEntries.slice(0, 4).map((item) => (
+                                <span
+                                  key={item.key}
+                                  className={`lab-pill ${item.abnormal ? "lab-pill-elevated" : "lab-pill-normal"}`}
+                                >
+                                  {item.label}: {item.value}
+                                </span>
+                              ))}
+                              {labEntries.length > 4 && (
+                                <span className="lab-pill lab-pill-more">+{labEntries.length - 4} more</span>
+                              )}
+                              {!spo2 && labEntries.length === 0 && (
+                                <span className="text-muted">—</span>
+                              )}
+                            </div>
+                          </td>
+                          <td><span className="ipfs-badge">{r.ipfsHash?.slice(0, 18)}...</span></td>
+                          <td className="mono text-muted">{r.contentHash ? `${r.contentHash.slice(0, 18)}...` : "—"}</td>
+                          <td><span className="verified-badge">✓ Verified</span></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <VitalsTrends records={records} title="Patient Vitals & Lab Trends" />
+        </>
       )}
     </div>
   );

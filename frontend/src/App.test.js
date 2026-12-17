@@ -6,6 +6,7 @@ import Discovery from "./components/Discovery";
 import Appointments from "./components/Appointments";
 import EmergencyAccess from "./components/EmergencyAccess";
 import DoctorDashboard from "./components/DoctorDashboard";
+import VitalsTrends from "./components/VitalsTrends";
 import { api } from "./services/api";
 
 jest.mock("./services/api", () => {
@@ -62,9 +63,13 @@ beforeEach(() => {
   });
 });
 
-test("renders CareVault login screen", () => {
+test("renders Care Vault login screen with tagline and value highlights", () => {
   render(<App />);
-  expect(screen.getByText(/Welcome to CareVault/i)).toBeInTheDocument();
+  expect(screen.getByText(/Welcome to Care Vault/i)).toBeInTheDocument();
+  expect(screen.getByText(/Every Second Counts\. Your Records Are Ready\./i)).toBeInTheDocument();
+  expect(screen.getByText(/Encrypted & On-Chain/i)).toBeInTheDocument();
+  expect(screen.getByText(/Instant AI Triage & OCR/i)).toBeInTheDocument();
+  expect(screen.getByText(/Break-Glass Ready/i)).toBeInTheDocument();
   expect(screen.getByPlaceholderText(/10-digit mobile number/i)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Send OTP/i })).toBeInTheDocument();
 });
@@ -274,4 +279,154 @@ test("PatientDashboard uploads a PDF/image report and auto-fills recognized form
   // Toggle raw extracted text preview
   fireEvent.click(screen.getByRole("button", { name: /View Extracted Text/i }));
   expect(screen.getByText(/BP: 132\/84 mmHg/i)).toBeInTheDocument();
+});
+
+test("clicking Care Vault cube emblem replays the HUD opening sequence", () => {
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", { name: /Replay Care Vault Intro/i }));
+  expect(screen.getByText(/WEB3 \/ SOLIDITY & IPFS/i)).toBeInTheDocument();
+  expect(screen.getByText(/Click anywhere to enter/i)).toBeInTheDocument();
+});
+
+test("PatientDashboard auto-fills SpO2 and shows extracted CBC lab values for review", async () => {
+  api.extractRecord.mockResolvedValue({
+    success: true,
+    extracted: {
+      title: "Lab Report",
+      recordType: "Lab Report",
+      documentCategory: "CBC",
+      bloodPressure: "122/78",
+      systolicBp: 122,
+      diastolicBp: 78,
+      heartRate: 84,
+      spo2: 93,
+      temperature: 98.6,
+      temperatureUnit: "F",
+      bloodSugar: null,
+      labMetrics: { wbc: 12400, hemoglobin: 9.2, platelets: 120000 },
+    },
+    recognizedFields: ["spo2", "wbc", "hemoglobin", "platelets"],
+    rawText: "COMPLETE BLOOD COUNT\nSpO2: 93%\nHemoglobin: 9.2 g/dL",
+    warnings: [],
+    file: { name: "cbc.pdf", mimeType: "application/pdf", size: 2000 },
+  });
+
+  render(<PatientDashboard user={{ role: "patient", patientId: "pat-cbc" }} wallet={null} />);
+  fireEvent.click(screen.getByRole("button", { name: /Add Record/i }));
+
+  const fileInput = document.getElementById("record-file-upload");
+  const mockFile = new File(["%PDF-1.4"], "cbc.pdf", { type: "application/pdf" });
+  fireEvent.change(fileInput, { target: { files: [mockFile] } });
+
+  await waitFor(() => {
+    expect(api.extractRecord).toHaveBeenCalledWith(mockFile);
+  });
+
+  expect(await screen.findByDisplayValue("93")).toBeInTheDocument();
+  expect(screen.getByText("CBC")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Extracted Lab \/ ABG Values/i })).toBeInTheDocument();
+  expect(screen.getByDisplayValue("12400")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("9.2")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("120000")).toBeInTheDocument();
+});
+
+test("VitalsTrends renders longitudinal sparkline rows for multiple records", () => {
+  const records = [
+    {
+      id: "r1",
+      uploadedAt: "2026-01-01T00:00:00Z",
+      vitals: { spo2: 92, heart_rate: 90, labMetrics: { hemoglobin: 9.5, platelets: 120000 } },
+    },
+    {
+      id: "r2",
+      uploadedAt: "2026-01-03T00:00:00Z",
+      vitals: { spo2: 96, heart_rate: 78, labMetrics: { hemoglobin: 11.2, platelets: 150000 } },
+    },
+  ];
+  render(<VitalsTrends records={records} />);
+  expect(screen.getByText(/Vitals & Lab Trends/i)).toBeInTheDocument();
+  expect(screen.getByText("Hemoglobin")).toBeInTheDocument();
+  expect(screen.getByText("Platelets")).toBeInTheDocument();
+  expect(screen.getByText(/Longitudinal · 4 markers/i)).toBeInTheDocument();
+});
+
+test("EmergencyAccess renders AI Emergency Clinical Brief with acuity, NEWS2, deltas, lab flags, and disclaimer", async () => {
+  api.getEmergencySummary.mockResolvedValue({
+    success: true,
+    summary: {
+      patientId: "pat-1",
+      quickSummary: "CRITICAL: CRITICAL risk detected (NEWS2 11).",
+      aiAssessment: { prediction: "EMERGENCY", risk_level: "CRITICAL" },
+      emergencyBrief: {
+        acuityLevel: "CRITICAL",
+        news2Score: 11,
+        recordsAnalyzed: 2,
+        priorityVitals: [
+          { key: "spo2", name: "SpO2", value: "86", unit: "%", status: "CRITICAL", delta: "96 → 86", direction: "down" },
+          { key: "wbc", name: "WBC / TLC", value: "11,060", unit: "/uL", status: "ABNORMAL", delta: "14,210 → 11,060", direction: "down" },
+        ],
+        criticalLabFlags: ["Hypercapnia: pCO2 58 mmHg (> 50)", "ABG Acidemia: pH 7.24 (< 7.30)"],
+        clinicalSummary: ["CRITICAL acuity (NEWS2 11): Immediate physiological red flags detected — SpO2 86 %."],
+        immediateAttentionAreas: ["Assess airway, oxygenation target, work of breathing, and consider repeat pulse oximetry / ABG."],
+        activeMedications: ["Metformin · 500mg · BD"],
+        allergies: ["Penicillin"],
+        disclaimer: "AI Clinical Decision Support — Verify against bedside assessment",
+        source: "ai-emergency-brief",
+      },
+    },
+  });
+
+  render(
+    <EmergencyAccess
+      user={{ role: "patient", patientId: "pat-1" }}
+      wallet={null}
+      emergencyTriggered={true}
+      sosDispatchedFor="pat-1"
+      onConsumeSos={jest.fn()}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /Load Emergency Summary/i }));
+
+  expect(await screen.findByText(/AI Emergency Clinical Brief/i)).toBeInTheDocument();
+  expect(screen.getByText("NEWS2: 11")).toBeInTheDocument();
+  expect(screen.getByText(/14,210 → 11,060/)).toBeInTheDocument();
+  expect(screen.getByText(/Hypercapnia: pCO2 58 mmHg/i)).toBeInTheDocument();
+  expect(screen.getByText(/Metformin · 500mg · BD/i)).toBeInTheDocument();
+  expect(screen.getByText("Penicillin")).toBeInTheDocument();
+  expect(screen.getByText(/AI Clinical Decision Support — Verify against bedside assessment/i)).toBeInTheDocument();
+});
+
+test("DoctorDashboard loads and renders the AI Emergency Clinical Brief for a patient", async () => {
+  api.getEmergencySummary.mockResolvedValue({
+    success: true,
+    summary: {
+      patientId: "pat-er-9",
+      emergencyBrief: {
+        acuityLevel: "HIGH",
+        news2Score: 6,
+        recordsAnalyzed: 2,
+        priorityVitals: [
+          { key: "bloodPressure", name: "Blood Pressure", value: "192/118", unit: "mmHg", status: "CRITICAL", delta: "150/94 → 192/118", direction: "up" },
+        ],
+        criticalLabFlags: ["Elevated Creatinine: 2.6 mg/dL (AKI risk)"],
+        clinicalSummary: ["HIGH acuity (NEWS2 6): Hypertensive crisis markers detected."],
+        immediateAttentionAreas: ["Monitor hemodynamic perfusion and repeat blood pressure."],
+        activeMedications: ["Amlodipine · 5mg"],
+        allergies: [],
+        disclaimer: "AI Clinical Decision Support — Verify against bedside assessment",
+        source: "ai-emergency-brief",
+      },
+    },
+  });
+
+  render(<DoctorDashboard user={{ role: "doctor", doctorId: "doc-001" }} wallet={null} />);
+  fireEvent.change(screen.getByPlaceholderText(/Enter patient ID/i), { target: { value: "pat-er-9" } });
+  fireEvent.click(screen.getByRole("button", { name: /Emergency Brief/i }));
+
+  expect(await screen.findByText(/AI Emergency Clinical Brief/i)).toBeInTheDocument();
+  expect(screen.getByText("NEWS2: 6")).toBeInTheDocument();
+  expect(screen.getByText("192/118")).toBeInTheDocument();
+  expect(screen.getByText(/Elevated Creatinine: 2.6 mg\/dL/i)).toBeInTheDocument();
+  expect(screen.getByText(/AI Clinical Decision Support — Verify against bedside assessment/i)).toBeInTheDocument();
 });

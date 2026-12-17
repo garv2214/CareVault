@@ -31,10 +31,11 @@ except ImportError:
     PYPDF_AVAILABLE = False
 
 try:
-    from PIL import Image
+    from PIL import Image, ImageOps
     PIL_AVAILABLE = True
 except ImportError:
     Image = None
+    ImageOps = None
     PIL_AVAILABLE = False
 
 try:
@@ -43,6 +44,15 @@ try:
 except ImportError:
     pytesseract = None
     PYTESSERACT_AVAILABLE = False
+
+try:
+    import cv2
+    import numpy as np
+    CV2_AVAILABLE = True
+except ImportError:
+    cv2 = None
+    np = None
+    CV2_AVAILABLE = False
 
 
 def is_tesseract_available() -> bool:
@@ -63,6 +73,64 @@ def _detect_file_kind(filename: Optional[str], content_type: Optional[str]) -> O
     return None
 
 
+def _deskew_gray(gray):
+    """Estimate and correct small document skew (rotated ECG slips / angled photos)."""
+    if not CV2_AVAILABLE:
+        return gray
+    try:
+        # Coordinates of dark (text) pixels; minAreaRect gives the dominant angle.
+        coords = np.column_stack(np.where(gray < 200))
+        if coords.shape[0] < 80:
+            return gray
+        angle = cv2.minAreaRect(coords)[-1]
+        if angle < -45:
+            angle = 90 + angle
+        # Only correct plausible page skew, never rotate normal upright scans.
+        if 0.5 < abs(angle) < 20:
+            h, w = gray.shape[:2]
+            matrix = cv2.getRotationMatrix2D((w // 2, h // 2), angle, 1.0)
+            gray = cv2.warpAffine(
+                gray,
+                matrix,
+                (w, h),
+                flags=cv2.INTER_CUBIC,
+                borderMode=cv2.BORDER_REPLICATE,
+            )
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.debug("Deskew skipped: %s", exc)
+    return gray
+
+
+def _preprocess_image_bytes(image_bytes: bytes, warnings: List[str]):
+    """Return a contrast-enhanced, deskewed PIL image for OCR (or None)."""
+    if not CV2_AVAILABLE or not PIL_AVAILABLE:
+        return None
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as pil_img:
+            # Honour EXIF orientation from phone cameras before OpenCV sees it.
+            pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+            rgb = np.array(pil_img)
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        gray = _deskew_gray(gray)
+        # CLAHE lifts faint print / watermarks; adaptive threshold removes shading.
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        gray = clahe.apply(gray)
+        thresholded = cv2.adaptiveThreshold(
+            gray,
+            255,
+            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY,
+            31,
+            15,
+        )
+        return Image.fromarray(thresholded)
+    except Exception as exc:
+        logger.debug("OpenCV preprocessing skipped: %s", exc)
+        warnings.append("Image preprocessing was skipped; OCR ran on the original image.")
+        return None
+
+
 def _ocr_image_bytes(image_bytes: bytes, warnings: List[str]) -> str:
     if not PIL_AVAILABLE:
         warnings.append("Pillow is not installed; unable to process image files.")
@@ -73,14 +141,43 @@ def _ocr_image_bytes(image_bytes: bytes, warnings: List[str]) -> str:
         )
         return ""
     try:
+        processed = _preprocess_image_bytes(image_bytes, warnings)
+        if processed is not None:
+            text = pytesseract.image_to_string(processed) or ""
+            if len(text.strip()) >= 20:
+                return text
+        # Fallback to the untouched image if preprocessing lost the text.
         with Image.open(io.BytesIO(image_bytes)) as img:
-            # Convert to RGB for consistent OCR across PNG/WEBP/RGBA modes
-            rgb_img = img.convert("RGB")
+            rgb_img = ImageOps.exif_transpose(img).convert("RGB")
             return pytesseract.image_to_string(rgb_img) or ""
     except Exception as exc:
         logger.warning("Image OCR failed: %s", exc)
         warnings.append(f"Image OCR failed: {exc}")
         return ""
+
+
+# Header-level PII patterns. Only applied to the top of the document so that
+# clinical values further down (which may contain digits) are never touched.
+_PII_HEADER_PATTERNS = [
+    (r"(?im)^\s*(?:patient\s*name|name\s*of\s*patient|pt\.?\s*name)\s*[:\-–]\s*.+$", "Patient Name: [REDACTED]"),
+    (r"(?im)^\s*(?:uhid|mrn|hospital\s*id|patient\s*id|reg(?:istration)?\s*(?:no|number|id)?)\s*[:\-–]\s*.+$", "UHID: [REDACTED]"),
+    (r"(?im)^\s*(?:mobile|phone|contact|cell)\s*(?:no|number)?\s*[:\-–]\s*.+$", "Phone: [REDACTED]"),
+    (r"(?im)^\s*(?:address|addr|residence)\s*[:\-–]\s*.+$", "Address: [REDACTED]"),
+]
+
+
+def mask_header_pii(text: str) -> str:
+    """Redact common patient identifiers from the header lines of a report."""
+    if not text:
+        return text
+    lines = text.split("\n")
+    head_limit = min(len(lines), 25)
+    for idx in range(head_limit):
+        for pattern, replacement in _PII_HEADER_PATTERNS:
+            if re.search(pattern, lines[idx], re.IGNORECASE):
+                lines[idx] = replacement
+                break
+    return "\n".join(lines)
 
 
 def _extract_pdf_text(file_bytes: bytes, warnings: List[str]) -> str:
@@ -174,22 +271,188 @@ def _detect_record_type(text: str) -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
+LAB_METRIC_KEYS = [
+    "wbc",
+    "hemoglobin",
+    "platelets",
+    "neutrophils",
+    "urea",
+    "creatinine",
+    "sodium",
+    "potassium",
+    "bilirubinTotal",
+    "alt",
+    "ast",
+    "albumin",
+    "ph",
+    "pco2",
+    "po2",
+    "hco3",
+    "lactate",
+    "ecgSummary",
+]
+
+# Each entry: metric key -> (label regex, numeric-range guard). Only labelled
+# lines are parsed so we never pick up unrelated numbers from the report body.
+_LAB_NUMERIC_PATTERNS = {
+    "wbc": (
+        r"\b(?:wbc|tlc|total\s*leucocyte\s*count|total\s*leukocyte\s*count|white\s*blood\s*(?:cell)?\s*count)\b",
+        (0.1, 50000.0),
+    ),
+    "hemoglobin": (
+        r"\b(?:hemoglobin|haemoglobin|hgb|hb)\b",
+        (2.0, 25.0),
+    ),
+    "platelets": (
+        r"\b(?:platelet(?:s)?\s*count|platelets?|plt)\b",
+        (1.0, 1000000.0),
+    ),
+    "neutrophils": (
+        r"\b(?:neutrophils?|neutrophil\s*percentage)\b",
+        (0.0, 100.0),
+    ),
+    "urea": (
+        r"\b(?:blood\s*urea|urea|bun)\b",
+        (1.0, 400.0),
+    ),
+    "creatinine": (
+        r"\b(?:serum\s*creatinine|creatinine|creat)\b",
+        (0.1, 25.0),
+    ),
+    "sodium": (
+        r"\b(?:serum\s*sodium|sodium|na\+?)\b",
+        (80.0, 200.0),
+    ),
+    "potassium": (
+        r"\b(?:serum\s*potassium|potassium|k\+?)\b",
+        (1.0, 12.0),
+    ),
+    "bilirubinTotal": (
+        r"\b(?:total\s*bilirubin|bilirubin\s*[-–]?\s*total|bilirubin\s*\(total\)|s\.?\s*bilirubin)\b",
+        (0.0, 60.0),
+    ),
+    "alt": (
+        r"\b(?:alt|sgpt|s\.?g\.?p\.?t\.?|alanine\s*aminotransferase)\b",
+        (0.0, 5000.0),
+    ),
+    "ast": (
+        r"\b(?:ast|sgot|s\.?g\.?o\.?t\.?|aspartate\s*aminotransferase)\b",
+        (0.0, 5000.0),
+    ),
+    "albumin": (
+        r"\b(?:serum\s*albumin|albumin)\b",
+        (0.5, 8.0),
+    ),
+    "ph": (
+        r"\b(?:arterial\s*)?ph\b",
+        (6.5, 8.0),
+    ),
+    "pco2": (
+        r"\b(?:pco2|p\.?c\.?o2|partial\s*pressure\s*of\s*carbon\s*dioxide)\b",
+        (5.0, 150.0),
+    ),
+    "po2": (
+        r"\b(?:po2|p\.?o2|partial\s*pressure\s*of\s*oxygen)\b",
+        (10.0, 700.0),
+    ),
+    "hco3": (
+        r"\b(?:hco3|bicarbonate|bicarb)\b",
+        (1.0, 60.0),
+    ),
+    "lactate": (
+        r"\b(?:lactate|lactic\s*acid)\b",
+        (0.0, 30.0),
+    ),
+}
+
+
+def _to_float(raw: str) -> Optional[float]:
+    try:
+        return float(str(raw).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_lab_metrics(text: str) -> Dict[str, Optional[float]]:
+    """Extract CBC / KFT / LFT / ABG numeric markers from labelled lines."""
+    metrics: Dict[str, Optional[float]] = {key: None for key in LAB_METRIC_KEYS if key != "ecgSummary"}
+    for key, (label_re, (low, high)) in _LAB_NUMERIC_PATTERNS.items():
+        # Value may sit on the same line as the label, optionally with units.
+        pattern = re.compile(
+            rf"{label_re}[^\n\d]{{0,24}}?(\d[\d,]*(?:\.\d+)?)",
+            re.IGNORECASE,
+        )
+        for match in pattern.finditer(text):
+            value = _to_float(match.group(1))
+            if value is not None and low <= value <= high:
+                metrics[key] = value
+                break
+    return metrics
+
+
+def _parse_ecg_summary(text: str) -> Optional[str]:
+    """Capture a printed ECG impression / rhythm statement when present."""
+    patterns = [
+        r"(?im)^[^\n]*\b(?:abnormal\s+ecg|st[-\s]?t\s+abnormality|qtc\s*(?:prolonged|shortened)?)\b[^\n]*$",
+        r"(?im)\becg\s*(?:impression|findings?|report|diagnosis)\s*[:\-–]\s*([^\n]+)",
+        r"(?im)\b(?:sinus\s+(?:tachycardia|bradycardia|arrhythmia|rhythm))\b[^\n]*",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            value = match.group(1) if match.lastindex else match.group(0)
+            value = re.sub(r"\s+", " ", value).strip(" .;,-")
+            if value:
+                return value[:200]
+    return None
+
+
+def _detect_document_category(text: str, metrics: Dict[str, Optional[float]]) -> str:
+    """Infer the Indian-hospital report category from headers and parsed values."""
+    lower = text.lower()
+    has_ecg = bool(re.search(r"\b(?:ecg|ekg|electrocardiogram)\b", lower))
+    if has_ecg or metrics.get("ecgSummary"):
+        return "ECG"
+    if re.search(r"\b(?:arterial\s*blood\s*gas|abg|blood\s*gas)\b", lower) or any(
+        metrics.get(k) is not None for k in ("ph", "pco2", "po2", "hco3", "lactate")
+    ):
+        return "ABG"
+    if re.search(r"\b(?:complete\s*blood\s*count|cbc|haemogram|hemogram)\b", lower) or any(
+        metrics.get(k) is not None for k in ("wbc", "hemoglobin", "platelets", "neutrophils")
+    ):
+        return "CBC"
+    if re.search(
+        r"\b(?:kidney\s*function|liver\s*function|kft|lft|renal\s*(?:function|profile)|hepatic\s*(?:function|profile))\b",
+        lower,
+    ) or any(
+        metrics.get(k) is not None
+        for k in ("urea", "creatinine", "sodium", "potassium", "bilirubinTotal", "alt", "ast", "albumin")
+    ):
+        return "KFT/LFT"
+    if re.search(r"\b(?:emergency|casualty|er\s*sheet|opd|out[-\s]?patient|triage)\b", lower):
+        return "ER/OPD Sheet"
+    return "General"
+
+
 def parse_medical_text(raw_text: str) -> Tuple[Dict, List[str]]:
     """Parse extracted clinical text into CareVault's structured record fields."""
     extracted: Dict[str, Optional[object]] = {
         "title": None,
         "recordType": None,
+        "documentCategory": "General",
         "age": None,
         "bloodPressure": None,
         "systolicBp": None,
         "diastolicBp": None,
         "heartRate": None,
+        "spo2": None,
         "temperature": None,
         "temperatureUnit": None,
         "bloodSugar": None,
         "symptoms": None,
         "diagnosis": None,
         "notes": None,
+        "labMetrics": None,
     }
 
     if not raw_text or not raw_text.strip():
@@ -243,6 +506,20 @@ def parse_medical_text(raw_text: str) -> Tuple[Dict, List[str]]:
                 extracted["heartRate"] = hr
                 break
 
+    # 4b. SpO2 / Oxygen Saturation (e.g., SpO2: 94%, SPO2: 48% on RA, SO2c 91%)
+    spo2_patterns = [
+        r"\b(?:sp\s*o2|sao2|so2\s*c?|oxygen\s*saturation|o2\s*sat(?:uration)?)\s*[:\-–=]?\s*(\d{1,3}(?:\.\d+)?)\s*%?",
+        r"\b(\d{2,3})\s*%\s*(?:on\s*(?:ra|room\s*air)|spo2|sao2)\b",
+        r"\b(?:spo2|sao2)\b[^\n\d]{0,20}(\d{2,3})\b",
+    ]
+    for pat in spo2_patterns:
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            val = int(round(float(m.group(1))))
+            if 30 <= val <= 100:
+                extracted["spo2"] = val
+                break
+
     # 5. Temperature (e.g., Temp: 98.6 °F, Temperature: 37.2 °C, 99.1 F)
     temp_patterns = [
         r"\b(?:body\s*)?temp(?:erature)?\s*[:\-–=]?\s*(\d{2,3}(?:\.\d{1,2})?)\s*(?:°|deg(?:rees?)?)?\s*([CF])?\b",
@@ -274,8 +551,7 @@ def parse_medical_text(raw_text: str) -> Tuple[Dict, List[str]]:
 
     # 6. Blood Sugar / Glucose (e.g., Blood Sugar: 110 mg/dL, FBS: 96, RBS 142, Glucose: 118)
     sugar_patterns = [
-        r"\b(?:blood\s*sugar|fasting\s*blood\s*sugar|random\s*blood\s*sugar|blood\s*glucose|fasting\s*glucose|glucose|fbs|rbs|ppbs)\s*[:\-–=]?\s*(\d{2,3}(?:\.\d{1,2})?)(?:\s*mg\s*/\s*d[lL])?\b",
-        r"\b(\d{2,3})\s*mg\s*/\s*d[lL]\b",
+        r"\b(?:blood\s*sugar|fasting\s*blood\s*sugar|random\s*blood\s*sugar|blood\s*glucose|fasting\s*glucose|random\s*glucose|post[\s-]*prandial\s*glucose|glucose|fbs|rbs|ppbs|grbs)\s*[:\-–=]?\s*(\d{2,3}(?:\.\d{1,2})?)(?:\s*mg\s*/\s*d[lL])?\b",
     ]
     for pat in sugar_patterns:
         m = re.search(pat, text, re.IGNORECASE)
@@ -296,8 +572,19 @@ def parse_medical_text(raw_text: str) -> Tuple[Dict, List[str]]:
     )
     extracted["notes"] = _extract_labeled_section(
         text,
-        [r"clinical\s+notes?", r"notes?", r"remarks?", r"advice", r"recommendations?", r"treatment\s+plan", r"plan"],
+        [r"clinical\s*notes?", r"notes?", r"remarks?", r"advice", r"recommendations?", r"treatment\s*plan", r"plan"],
     )
+
+    # 8. Lab / ABG / ECG metrics (only populate recognised values)
+    lab_metrics = _parse_lab_metrics(text)
+    ecg_summary = _parse_ecg_summary(text)
+    if ecg_summary:
+        lab_metrics["ecgSummary"] = ecg_summary
+    if any(value is not None for value in lab_metrics.values()):
+        extracted["labMetrics"] = lab_metrics
+
+    # 9. Document category (CBC / KFT/LFT / ABG / ECG / ER-OPD / General)
+    extracted["documentCategory"] = _detect_document_category(text, lab_metrics)
 
     primary_keys = [
         "title",
@@ -305,6 +592,7 @@ def parse_medical_text(raw_text: str) -> Tuple[Dict, List[str]]:
         "age",
         "bloodPressure",
         "heartRate",
+        "spo2",
         "temperature",
         "bloodSugar",
         "symptoms",
@@ -312,6 +600,10 @@ def parse_medical_text(raw_text: str) -> Tuple[Dict, List[str]]:
         "notes",
     ]
     recognized_fields = [k for k in primary_keys if extracted.get(k) is not None]
+    if extracted.get("labMetrics"):
+        for key in LAB_METRIC_KEYS:
+            if extracted["labMetrics"].get(key) is not None:
+                recognized_fields.append(key)
     return extracted, recognized_fields
 
 
@@ -319,6 +611,7 @@ def extract_record_from_bytes(
     file_bytes: bytes,
     filename: Optional[str] = None,
     content_type: Optional[str] = None,
+    mask_pii: bool = True,
 ) -> Dict:
     """Extract text from a PDF or image upload and parse CareVault medical fields."""
     warnings: List[str] = []
@@ -337,7 +630,17 @@ def extract_record_from_bytes(
     else:
         raw_text = _ocr_image_bytes(file_bytes, warnings)
 
+    # Strip header identifiers (name / UHID / phone / address) before the text
+    # leaves the service, while keeping all clinical values intact.
+    if mask_pii and raw_text.strip():
+        raw_text = mask_header_pii(raw_text)
+
     extracted, recognized_fields = parse_medical_text(raw_text)
+
+    if kind == "image" and len(raw_text.strip()) < 40:
+        warnings.append(
+            "This image appears handwritten or low-resolution, so few values were recognised. Please review the document and enter key vitals manually."
+        )
 
     if raw_text.strip() and not recognized_fields:
         warnings.append(

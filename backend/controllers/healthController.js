@@ -3,9 +3,77 @@ const { triggerEmergencyAlerts } = require("../services/notificationService");
 const ipfsClient = require("../ipfsClient");
 const blockchainClient = require("../blockchainClient");
 const { encrypt, decrypt, contentHash } = require("../utils/encrypt");
+const { generateEmergencyBrief, computeFallbackPrediction } = require("./aiController");
 const axios = require("axios");
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://localhost:8001";
+
+const LAB_METRIC_KEYS = new Set([
+  "wbc", "hemoglobin", "platelets", "neutrophils",
+  "urea", "creatinine", "sodium", "potassium",
+  "bilirubinTotal", "alt", "ast", "albumin",
+  "ph", "pco2", "po2", "hco3", "lactate",
+  "ecgSummary",
+]);
+
+function normalizeRecordData(recordData) {
+  if (!recordData || typeof recordData !== "object" || Array.isArray(recordData)) {
+    return recordData;
+  }
+  const normalized = { ...recordData };
+
+  if (normalized.spo2 !== undefined && normalized.spo2 !== null && normalized.spo2 !== "") {
+    const spo2 = Number(normalized.spo2);
+    if (!Number.isNaN(spo2) && spo2 >= 0 && spo2 <= 100) normalized.spo2 = spo2;
+    else delete normalized.spo2;
+  }
+
+  if (normalized.documentCategory !== undefined && normalized.documentCategory !== null) {
+    const category = String(normalized.documentCategory).trim();
+    if (category) normalized.documentCategory = category.slice(0, 60);
+    else delete normalized.documentCategory;
+  }
+
+  if (
+    normalized.labMetrics !== undefined &&
+    normalized.labMetrics !== null &&
+    typeof normalized.labMetrics === "object" &&
+    !Array.isArray(normalized.labMetrics)
+  ) {
+    const clean = {};
+    for (const [key, rawValue] of Object.entries(normalized.labMetrics)) {
+      if (!LAB_METRIC_KEYS.has(key)) continue;
+      if (rawValue === undefined || rawValue === null || rawValue === "") continue;
+      if (key === "ecgSummary") {
+        const summary = String(rawValue).trim();
+        if (summary) clean.ecgSummary = summary.slice(0, 500);
+      } else {
+        const numeric = Number(rawValue);
+        if (!Number.isNaN(numeric)) clean[key] = numeric;
+      }
+    }
+    if (Object.keys(clean).length > 0) normalized.labMetrics = clean;
+    else delete normalized.labMetrics;
+  }
+
+  return normalized;
+}
+
+function attachDecryptedVitals(records) {
+  return records.map((record) => {
+    try {
+      if (record && record.encryptedPayload) {
+        const vitals = decrypt(record.encryptedPayload);
+        if (vitals && typeof vitals === "object" && !Array.isArray(vitals)) {
+          return { ...record, vitals };
+        }
+      }
+    } catch {
+      // Old/corrupt payloads: return metadata only, never fail the list request.
+    }
+    return record;
+  });
+}
 
 function isOwnerOrAdmin(user, patientId) {
   if (!user) return false;
@@ -55,7 +123,7 @@ exports.getAllRecords = async (req, res) => {
   let records = db.healthRecords;
   if (user.role === "admin") {
     if (patientId) records = records.filter((r) => r.patientId === patientId);
-    return res.json({ success: true, data: records });
+    return res.json({ success: true, data: attachDecryptedVitals(records) });
   }
 
   if (user.role === "patient") {
@@ -63,7 +131,7 @@ exports.getAllRecords = async (req, res) => {
       return res.status(403).json({ success: false, message: "Cannot access another patient's records" });
     }
     records = records.filter((r) => r.patientId === user.patientId);
-    return res.json({ success: true, data: records });
+    return res.json({ success: true, data: attachDecryptedVitals(records) });
   }
 
   if (user.role === "doctor") {
@@ -75,7 +143,7 @@ exports.getAllRecords = async (req, res) => {
       return res.status(403).json({ success: false, message: "Doctor is not authorized to access this patient's records" });
     }
     records = records.filter((r) => r.patientId === patientId);
-    return res.json({ success: true, data: records });
+    return res.json({ success: true, data: attachDecryptedVitals(records) });
   }
 
   return res.status(403).json({ success: false, message: "Insufficient permissions" });
@@ -106,8 +174,9 @@ exports.addRecord = async (req, res) => {
       return res.status(403).json({ success: false, message: "Insufficient permissions" });
     }
 
-    const encrypted = encrypt(recordData);
-    const hash = contentHash(JSON.stringify(recordData));
+    const normalizedRecord = normalizeRecordData(recordData);
+    const encrypted = encrypt(normalizedRecord);
+    const hash = contentHash(JSON.stringify(normalizedRecord));
 
     await ipfsClient.init();
     const ipfsHash = await ipfsClient.uploadJSON({
@@ -228,6 +297,25 @@ exports.extractRecordFromUpload = async (req, res) => {
   }
 };
 
+function decryptPatientRecordsChronologically(entries = []) {
+  return [...entries]
+    .sort((a, b) => new Date(a.uploadedAt || 0).getTime() - new Date(b.uploadedAt || 0).getTime())
+    .map((entry) => {
+      try {
+        if (entry?.encryptedPayload) {
+          const parsed = decrypt(entry.encryptedPayload);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            return { ...parsed, timestamp: parsed.timestamp || entry.uploadedAt };
+          }
+        }
+      } catch {
+        // Skip unreadable payload
+      }
+      return null;
+    })
+    .filter(Boolean);
+}
+
 exports.getEmergencySummary = async (req, res) => {
   try {
     const { patientId } = req.params;
@@ -264,12 +352,31 @@ exports.getEmergencySummary = async (req, res) => {
         : { note: "Could not fetch from IPFS gateway" };
     }
 
-    try {
-      const aiResp = await axios.post(`${AI_SERVICE_URL}/predict`, decrypted || {}, { timeout: 5000 });
-      aiSummary = aiResp.data;
-    } catch {
-      aiSummary = { prediction: "STABLE", risk_level: "UNKNOWN", note: "AI service unavailable" };
+    const decryptedRecords = decryptPatientRecordsChronologically(entries);
+    if (decryptedRecords.length === 0 && decrypted && typeof decrypted === "object") {
+      decryptedRecords.push({ ...decrypted, timestamp: latest.uploadedAt });
     }
+    const activeMedications = (db.medications || []).filter(
+      (m) => m.patientId === patientId && m.active !== false
+    );
+    const recentEmergencyLog = [...(db.auditLog || [])]
+      .reverse()
+      .find((l) => l.patientId === patientId && l.action === "EMERGENCY_TRIGGERED");
+    const emergencyReason = req.query?.reason || recentEmergencyLog?.reason || "";
+
+    const [predictResult, emergencyBrief] = await Promise.all([
+      axios
+        .post(`${AI_SERVICE_URL}/predict`, decrypted || {}, { timeout: 5000 })
+        .then((r) => r.data)
+        .catch(() => computeFallbackPrediction(decrypted || {})),
+      generateEmergencyBrief({
+        records: decryptedRecords,
+        medications: activeMedications,
+        reason: emergencyReason,
+        patientId,
+      }),
+    ]);
+    aiSummary = predictResult;
 
     const summary = {
       patientId,
@@ -277,13 +384,16 @@ exports.getEmergencySummary = async (req, res) => {
       contentHash: latest.contentHash,
       decryptedSample: decrypted,
       aiAssessment: aiSummary,
-      quickSummary: aiSummary?.prediction === "EMERGENCY"
-        ? `CRITICAL: ${aiSummary.risk_level} risk detected. Immediate attention required.`
-        : `Patient ${patientId} — vitals reviewed. Status: ${aiSummary?.prediction || "STABLE"}.`,
+      emergencyBrief,
+      activeMedications,
+      quickSummary:
+        emergencyBrief?.acuityLevel === "CRITICAL" || aiSummary?.prediction === "EMERGENCY"
+          ? `CRITICAL: ${emergencyBrief?.acuityLevel || aiSummary?.risk_level} risk detected (NEWS2 ${emergencyBrief?.news2Score ?? 0}). Immediate attention required.`
+          : `Patient ${patientId} — vitals reviewed. Status: ${aiSummary?.prediction || "STABLE"}.`,
       emergencyContacts: db.emergencyContacts.filter((c) => c.patientId === patientId),
     };
 
-    return res.json({ success: true, summary });
+    return res.json({ success: true, summary, emergencyBrief });
   } catch (err) {
     console.error("getEmergencySummary error:", err);
     return res.status(500).json({ success: false, message: err.message });
@@ -315,7 +425,20 @@ exports.triggerEmergency = async (req, res) => {
     triggeredBy: req.user?.id || "anonymous",
   });
   save();
-  return res.json({ success: true, ...result });
+
+  const patientEntries = (db.healthRecords || []).filter((r) => r.patientId === patientId);
+  const decryptedRecords = decryptPatientRecordsChronologically(patientEntries);
+  const activeMedications = (db.medications || []).filter(
+    (m) => m.patientId === patientId && m.active !== false
+  );
+  const emergencyBrief = await generateEmergencyBrief({
+    records: decryptedRecords,
+    medications: activeMedications,
+    reason,
+    patientId,
+  });
+
+  return res.json({ success: true, ...result, emergencyBrief });
 };
 
 exports.addEmergencyContact = (req, res) => {

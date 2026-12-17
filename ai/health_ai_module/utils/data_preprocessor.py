@@ -37,6 +37,8 @@ class DataPreprocessor:
             "diastolic_bp": "blood_pressure_diastolic",
             "heartRate": "heart_rate",
             "oxygenSaturation": "oxygen_saturation",
+            "spo2": "oxygen_saturation",
+            "spO2": "oxygen_saturation",
         }
         for alt, canonical in aliases.items():
             if alt in data and data[alt] is not None:

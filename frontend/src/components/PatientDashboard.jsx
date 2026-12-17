@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../services/api";
+import VitalsTrends from "./VitalsTrends";
+import {
+  LAB_METRIC_META,
+  LAB_METRIC_ORDER,
+  getLabAbnormalities,
+  formatLabValue,
+  evaluateSpo2,
+} from "../utils/vitals";
 
 const FIELD_LABELS = {
   title: "Title",
@@ -7,11 +15,13 @@ const FIELD_LABELS = {
   age: "Age",
   bloodPressure: "Blood Pressure",
   heartRate: "Heart Rate",
+  spo2: "SpO2",
   temperature: "Temperature",
   bloodSugar: "Blood Sugar",
   symptoms: "Symptoms",
   diagnosis: "Diagnosis",
   notes: "Notes",
+  ...Object.fromEntries(Object.entries(LAB_METRIC_META).map(([k, meta]) => [k, meta.label])),
 };
 
 const RECORD_META_KEY = "carevault_record_vitals_cache";
@@ -62,7 +72,32 @@ function evaluateVitalStatus(type, value) {
     if (bs > 140 || bs < 70) return { label: "Elevated", cls: "status-elevated" };
     return { label: "Normal", cls: "status-normal" };
   }
+  if (type === "spo2") {
+    return evaluateSpo2(value);
+  }
   return { label: "Normal", cls: "status-normal" };
+}
+
+function getRecordVitals(record, cache) {
+  if (record?.vitals && typeof record.vitals === "object") return record.vitals;
+  return cache?.[record?.id] || null;
+}
+
+function buildLabsForSave(labMetrics) {
+  const clean = {};
+  if (!labMetrics || typeof labMetrics !== "object") return clean;
+  for (const key of LAB_METRIC_ORDER) {
+    const raw = labMetrics[key];
+    if (raw === undefined || raw === null || raw === "") continue;
+    if (key === "ecgSummary") {
+      const text = String(raw).trim();
+      if (text) clean.ecgSummary = text;
+    } else {
+      const num = Number(raw);
+      if (!Number.isNaN(num)) clean[key] = num;
+    }
+  }
+  return clean;
 }
 
 export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
@@ -74,9 +109,11 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
   const [grantAddress, setGrantAddress] = useState("");
   const [contacts, setContacts] = useState([]);
   const [formData, setFormData] = useState({
-    age: "", systolic_bp: "", diastolic_bp: "", heart_rate: "",
+    age: "", systolic_bp: "", diastolic_bp: "", heart_rate: "", spo2: "",
     temperature: "", blood_sugar: "", symptoms: "", diagnosis: "", notes: "",
   });
+  const [extractedLabs, setExtractedLabs] = useState({});
+  const [showExtractedLabs, setShowExtractedLabs] = useState(false);
   const [riskPrediction, setRiskPrediction] = useState(null);
   const [latestVitals, setLatestVitals] = useState(null);
   const [aiOnline, setAiOnline] = useState(true);
@@ -153,16 +190,23 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
     e.preventDefault();
     setLoading(true);
     try {
+      const spo2Num = formData.spo2 !== "" ? parseInt(formData.spo2, 10) : null;
+      const cleanLabs = buildLabsForSave(extractedLabs);
       const recordData = {
         age: parseInt(formData.age, 10),
         systolic_bp: parseInt(formData.systolic_bp, 10),
         diastolic_bp: parseInt(formData.diastolic_bp, 10),
         heart_rate: parseInt(formData.heart_rate, 10),
+        ...(spo2Num !== null && !Number.isNaN(spo2Num) ? { spo2: spo2Num, oxygen_saturation: spo2Num } : {}),
         temperature: parseFloat(formData.temperature),
         ...(formData.blood_sugar !== "" ? { blood_sugar: parseInt(formData.blood_sugar, 10) } : {}),
         symptoms: formData.symptoms,
         diagnosis: formData.diagnosis,
         notes: formData.notes,
+        ...(extractionResult?.extracted?.documentCategory
+          ? { documentCategory: extractionResult.extracted.documentCategory }
+          : {}),
+        ...(Object.keys(cleanLabs).length > 0 ? { labMetrics: cleanLabs } : {}),
         ...(extractionResult?.extracted?.title ? { title: extractionResult.extracted.title } : {}),
         ...(extractionResult?.extracted?.recordType ? { recordType: extractionResult.extracted.recordType } : {}),
         ...(extractionResult?.file ? { sourceFile: extractionResult.file } : {}),
@@ -190,7 +234,9 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
         }
         alert("Record added and stored on IPFS + blockchain! AI Assessment computed.");
         setShowForm(false);
-        setFormData({ age: "", systolic_bp: "", diastolic_bp: "", heart_rate: "", temperature: "", blood_sugar: "", symptoms: "", diagnosis: "", notes: "" });
+        setFormData({ age: "", systolic_bp: "", diastolic_bp: "", heart_rate: "", spo2: "", temperature: "", blood_sugar: "", symptoms: "", diagnosis: "", notes: "" });
+        setExtractedLabs({});
+        setShowExtractedLabs(false);
         setExtractionResult(null);
         setExtractionError("");
         setSelectedFileName("");
@@ -236,6 +282,13 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
       const res = await api.extractRecord(file);
       setExtractionResult(res);
       const ext = res.extracted || {};
+      if (ext.labMetrics && typeof ext.labMetrics === "object") {
+        setExtractedLabs(ext.labMetrics);
+        setShowExtractedLabs(true);
+      } else {
+        setExtractedLabs({});
+        setShowExtractedLabs(false);
+      }
       setFormData((prev) => {
         const next = { ...prev };
         if (ext.age !== null && ext.age !== undefined) next.age = String(ext.age);
@@ -258,6 +311,9 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
 
         if (ext.heartRate !== null && ext.heartRate !== undefined) {
           next.heart_rate = String(ext.heartRate);
+        }
+        if (ext.spo2 !== null && ext.spo2 !== undefined) {
+          next.spo2 = String(ext.spo2);
         }
         if (ext.temperature !== null && ext.temperature !== undefined) {
           const t = Number(ext.temperature);
@@ -284,6 +340,8 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
     setExtractionError("");
     setSelectedFileName("");
     setShowRawText(false);
+    setExtractedLabs({});
+    setShowExtractedLabs(false);
   }
 
   async function handleCopyPatientId() {
@@ -315,11 +373,11 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
   const isEmergency = riskPrediction?.prediction === "EMERGENCY" || riskLevel === "CRITICAL" || riskLevel === "HIGH";
   const gaugeColor =
     scoreOutOf100 === null
-      ? "#2DD4BF"
+      ? "#F6C444"
       : isEmergency
         ? "#EF4444"
         : riskLevel === "MODERATE"
-          ? "#F59E0B"
+          ? "#F6C444"
           : "#10B981";
   const gaugeLabel =
     scoreOutOf100 === null
@@ -342,6 +400,20 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
   const bpStatus = evaluateVitalStatus("bp", { sys: activeVitals?.systolic_bp, dia: activeVitals?.diastolic_bp });
   const hrStatus = evaluateVitalStatus("hr", activeVitals?.heart_rate);
   const sugarStatus = evaluateVitalStatus("sugar", activeVitals?.blood_sugar);
+  const spo2Status = evaluateSpo2(activeVitals?.spo2 ?? activeVitals?.oxygen_saturation);
+  const activeSpo2 = activeVitals?.spo2 ?? activeVitals?.oxygen_saturation;
+  const predictionNotes = Array.isArray(riskPrediction?.clinical_notes)
+    ? riskPrediction.clinical_notes
+    : Array.isArray(riskPrediction?.warnings)
+      ? riskPrediction.warnings
+      : [];
+  const localLabAbnormalities = getLabAbnormalities(activeVitals?.labMetrics);
+  const trendRecords = records
+    .map((r) => ({ ...r, vitals: getRecordVitals(r, vitalsCache) }))
+    .filter((r) => r.vitals);
+  const extractedLabKeys = LAB_METRIC_ORDER.filter(
+    (key) => extractedLabs[key] !== undefined && extractedLabs[key] !== null && extractedLabs[key] !== ""
+  );
 
   return (
     <div className="dashboard patient-dashboard">
@@ -390,7 +462,11 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
         {/* LEFT COLUMN */}
         <div className="patient-col-left">
           {/* Upload Medical Record Card */}
-          <div className="upload-extract-box">
+          <div className="upload-extract-box hud-card cv-reveal" style={{ "--stagger-delay": "50ms" }}>
+            <span className="hud-corner hud-corner--tl" aria-hidden="true" />
+            <span className="hud-corner hud-corner--tr" aria-hidden="true" />
+            <span className="hud-corner hud-corner--bl" aria-hidden="true" />
+            <span className="hud-corner hud-corner--br" aria-hidden="true" />
             <div className="upload-extract-header">
               <h3>Upload Medical Record</h3>
               {selectedFileName && (
@@ -401,6 +477,7 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
             </div>
 
             <label className="upload-dropzone" htmlFor="record-file-upload">
+              {extracting && <span className="upload-scan-beam" aria-hidden="true" />}
               <input
                 id="record-file-upload"
                 type="file"
@@ -433,9 +510,14 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
 
             {extractionResult && (
               <div className="extraction-summary" role="status">
-                {extractionResult.extracted?.title && (
+                {(extractionResult.extracted?.title || extractionResult.extracted?.documentCategory) && (
                   <p className="extraction-doc-type">
-                    Detected Document: <strong>{extractionResult.extracted.title}</strong>
+                    {extractionResult.extracted?.title && (
+                      <>Detected Document: <strong>{extractionResult.extracted.title}</strong></>
+                    )}
+                    {extractionResult.extracted?.documentCategory && (
+                      <span className="doc-category-badge">{extractionResult.extracted.documentCategory}</span>
+                    )}
                   </p>
                 )}
                 {extractionResult.recognizedFields?.length > 0 ? (
@@ -488,12 +570,56 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
               </div>
               <div className="form-row">
                 <div className="form-group"><label>Heart Rate</label><input type="number" value={formData.heart_rate} onChange={(e) => setFormData({ ...formData, heart_rate: e.target.value })} required /></div>
+                <div className="form-group"><label>SpO2 (%)</label><input type="number" min="0" max="100" value={formData.spo2} onChange={(e) => setFormData({ ...formData, spo2: e.target.value })} placeholder="98" /></div>
                 <div className="form-group"><label>Temperature (°F)</label><input type="number" step="0.1" value={formData.temperature} onChange={(e) => setFormData({ ...formData, temperature: e.target.value })} required /></div>
                 <div className="form-group"><label>Blood Sugar</label><input type="number" value={formData.blood_sugar} onChange={(e) => setFormData({ ...formData, blood_sugar: e.target.value })} /></div>
               </div>
               <div className="form-group"><label>Symptoms</label><input value={formData.symptoms} onChange={(e) => setFormData({ ...formData, symptoms: e.target.value })} /></div>
               <div className="form-group"><label>Diagnosis</label><input value={formData.diagnosis} onChange={(e) => setFormData({ ...formData, diagnosis: e.target.value })} /></div>
               <div className="form-group"><label>Notes</label><textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows="3" /></div>
+
+              {extractedLabKeys.length > 0 && (
+                <div className="extracted-labs-section">
+                  <button
+                    type="button"
+                    className="extracted-labs-toggle"
+                    onClick={() => setShowExtractedLabs((prev) => !prev)}
+                    aria-expanded={showExtractedLabs}
+                  >
+                    <span>{showExtractedLabs ? "▾" : "▸"} Extracted Lab / ABG Values (Review &amp; Edit)</span>
+                    <span className="extracted-labs-count">{extractedLabKeys.length}</span>
+                  </button>
+                  {showExtractedLabs && (
+                    <div className="extracted-labs-grid">
+                      {extractedLabKeys.map((key) => (
+                        <div className="form-group" key={key}>
+                          <label htmlFor={`lab-${key}`}>
+                            {LAB_METRIC_META[key]?.label || key}
+                            {LAB_METRIC_META[key]?.unit ? ` (${LAB_METRIC_META[key].unit})` : ""}
+                          </label>
+                          {key === "ecgSummary" ? (
+                            <input
+                              id={`lab-${key}`}
+                              type="text"
+                              value={extractedLabs[key] ?? ""}
+                              onChange={(e) => setExtractedLabs((prev) => ({ ...prev, [key]: e.target.value }))}
+                            />
+                          ) : (
+                            <input
+                              id={`lab-${key}`}
+                              type="number"
+                              step="any"
+                              value={extractedLabs[key] ?? ""}
+                              onChange={(e) => setExtractedLabs((prev) => ({ ...prev, [key]: e.target.value }))}
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <button type="submit" className="btn-primary" disabled={loading}>
                 {loading ? "Saving..." : "Submit Record"}
               </button>
@@ -549,8 +675,22 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
             ) : (
               <div className="records-stack">
                 {records.map((r) => {
-                  const meta = vitalsCache[r.id];
+                  const meta = getRecordVitals(r, vitalsCache);
                   const title = meta?.title || meta?.recordType || "Lab Report & Vitals";
+                  const recordSpo2 = meta?.spo2 ?? meta?.oxygen_saturation;
+                  const hasSpo2 = recordSpo2 !== null && recordSpo2 !== undefined && recordSpo2 !== "";
+                  const spo2Abnormal = hasSpo2 && Number(recordSpo2) < 94;
+                  const labs = meta?.labMetrics;
+                  const labEntries = labs
+                    ? LAB_METRIC_ORDER.filter(
+                        (k) => labs[k] !== undefined && labs[k] !== null && labs[k] !== ""
+                      ).map((k) => ({
+                        key: k,
+                        label: LAB_METRIC_META[k].label,
+                        value: formatLabValue(k, labs[k]),
+                        level: getLabAbnormalities({ [k]: labs[k] })[0]?.level || "normal",
+                      }))
+                    : [];
                   return (
                     <div key={r.id} className="record-card">
                       <div className="record-card-top">
@@ -569,6 +709,9 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
                           </div>
                         </div>
                         <div className="record-badges">
+                          {meta?.documentCategory && meta.documentCategory !== "General" && (
+                            <span className="doc-category-badge">{meta.documentCategory}</span>
+                          )}
                           <span className="ipfs-badge">IPFS: {r.ipfsHash?.slice(0, 14)}...</span>
                           <span className="verified-badge">✓ On-Chain Verified</span>
                         </div>
@@ -578,19 +721,25 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
                         <div className="mini-vital-box">
                           <div className="mini-vital-label">BP</div>
                           <div className="mini-vital-val">
-                            {meta?.systolic_bp && meta?.diastolic_bp ? `${meta.systolic_bp}/${meta.diastolic_bp}` : "Encrypted"}
+                            {meta?.systolic_bp && meta?.diastolic_bp ? `${meta.systolic_bp}/${meta.diastolic_bp}` : "—"}
                           </div>
                         </div>
                         <div className="mini-vital-box">
                           <div className="mini-vital-label">HR</div>
                           <div className="mini-vital-val">
-                            {meta?.heart_rate ? `${meta.heart_rate} bpm` : "Encrypted"}
+                            {meta?.heart_rate ? `${meta.heart_rate} bpm` : "—"}
+                          </div>
+                        </div>
+                        <div className="mini-vital-box">
+                          <div className="mini-vital-label">SpO2</div>
+                          <div className={`mini-vital-val ${spo2Abnormal ? "is-abnormal" : ""}`}>
+                            {hasSpo2 ? `${recordSpo2}%` : "—"}
                           </div>
                         </div>
                         <div className="mini-vital-box">
                           <div className="mini-vital-label">Temp</div>
                           <div className="mini-vital-val">
-                            {meta?.temperature ? `${meta.temperature} °F` : "Encrypted"}
+                            {meta?.temperature ? `${meta.temperature} °F` : "—"}
                           </div>
                         </div>
                         <div className="mini-vital-box">
@@ -600,6 +749,19 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
                           </div>
                         </div>
                       </div>
+
+                      {labEntries.length > 0 && (
+                        <div className="record-labs-row">
+                          {labEntries.slice(0, 6).map((item) => (
+                            <span key={item.key} className={`lab-pill lab-pill-${item.level}`}>
+                              {item.label}: {item.value}
+                            </span>
+                          ))}
+                          {labEntries.length > 6 && (
+                            <span className="lab-pill lab-pill-more">+{labEntries.length - 6} more</span>
+                          )}
+                        </div>
+                      )}
 
                       {r.contentHash && (
                         <div className="record-hash-footer">SHA-256: {r.contentHash.slice(0, 32)}...</div>
@@ -615,7 +777,11 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
         {/* RIGHT COLUMN */}
         <div className="patient-col-right">
           {/* AI Health Triage & Predictive Risk Assessment */}
-          <div className={`ai-triage-card ${isEmergency ? "risk-high" : ""}`}>
+          <div className={`ai-triage-card hud-card cv-reveal ${isEmergency ? "risk-high" : ""}`} style={{ "--stagger-delay": "110ms" }}>
+            <span className="hud-corner hud-corner--tl" aria-hidden="true" />
+            <span className="hud-corner hud-corner--tr" aria-hidden="true" />
+            <span className="hud-corner hud-corner--bl" aria-hidden="true" />
+            <span className="hud-corner hud-corner--br" aria-hidden="true" />
             <div className="ai-triage-title">
               <span>AI Health Triage &amp; Predictive Risk Assessment</span>
             </div>
@@ -646,6 +812,17 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
               </div>
 
               <div className="vitals-status-grid">
+                <div className="vital-status-tile">
+                  <div className="vital-tile-label">SpO2</div>
+                  <div className="vital-tile-value">
+                    {activeSpo2 ? activeSpo2 : "—"}
+                    <span>%</span>
+                  </div>
+                  <div className={`status-dot-label ${spo2Status.cls}`}>
+                    <span className="status-dot" /> {spo2Status.label}
+                  </div>
+                </div>
+
                 <div className="vital-status-tile">
                   <div className="vital-tile-label">Temperature</div>
                   <div className="vital-tile-value">
@@ -705,6 +882,15 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
                 ) : (
                   "Upload a new medical report or submit vitals to compute an updated AI predictive triage score."
                 )}
+                {(predictionNotes.length > 0 || localLabAbnormalities.length > 0) && (
+                  <ul className="clinical-notes-list">
+                    {[...new Set([...predictionNotes, ...localLabAbnormalities.map((a) => `${a.label}: ${a.value}`)])].map(
+                      (note, idx) => (
+                        <li key={idx}>⚠ {note}</li>
+                      )
+                    )}
+                  </ul>
+                )}
               </div>
             </div>
 
@@ -715,13 +901,17 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
           </div>
 
           {/* Emergency Break-Glass Card */}
-          <div className="break-glass-card">
+          <div className="break-glass-card hud-card cv-reveal" style={{ "--stagger-delay": "170ms" }}>
+            <span className="hud-corner hud-corner--tl" aria-hidden="true" />
+            <span className="hud-corner hud-corner--tr" aria-hidden="true" />
+            <span className="hud-corner hud-corner--bl" aria-hidden="true" />
+            <span className="hud-corner hud-corner--br" aria-hidden="true" />
             <div className="break-glass-card-header">
               <span>🚨</span>
               <span>Emergency Break-Glass</span>
             </div>
             <p className="text-muted" style={{ marginBottom: "1rem" }}>
-              Immediately alert your emergency contacts, dispatch EMS notification, and open a temporary audited break-glass view of your critical vitals.
+              Every second counts — your encrypted vitals and contacts are ready for immediate SOS alerts and audited break-glass access.
             </p>
             <button
               type="button"
@@ -731,6 +921,8 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
               Trigger Emergency Access (SOS)
             </button>
           </div>
+
+          <VitalsTrends records={trendRecords} />
         </div>
       </div>
     </div>
