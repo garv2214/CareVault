@@ -78,13 +78,18 @@ def _deskew_gray(gray):
     if not CV2_AVAILABLE:
         return gray
     try:
-        # Coordinates of dark (text) pixels; minAreaRect gives the dominant angle.
-        coords = np.column_stack(np.where(gray < 200))
-        if coords.shape[0] < 80:
+        # Use (x, y) coordinates of dark text pixels so minAreaRect reports true image-plane skew.
+        ys, xs = np.where(gray < 180)
+        if xs.shape[0] < 80:
             return gray
-        angle = cv2.minAreaRect(coords)[-1]
-        if angle < -45:
-            angle = 90 + angle
+        coords = np.column_stack((xs, ys)).astype(np.float32)
+        rect = cv2.minAreaRect(coords)
+        (_, _), (rw, rh), angle = rect
+        # Normalize OpenCV 4.5+/5.x angle in (0, 90] into small skew in [-45, 45].
+        if angle > 45:
+            angle = angle - 90.0
+        elif angle < -45:
+            angle = angle + 90.0
         # Only correct plausible page skew, never rotate normal upright scans.
         if 0.5 < abs(angle) < 20:
             h, w = gray.shape[:2]
@@ -159,10 +164,11 @@ def _ocr_image_bytes(image_bytes: bytes, warnings: List[str]) -> str:
 # Header-level PII patterns. Only applied to the top of the document so that
 # clinical values further down (which may contain digits) are never touched.
 _PII_HEADER_PATTERNS = [
-    (r"(?im)^\s*(?:patient\s*name|name\s*of\s*patient|pt\.?\s*name)\s*[:\-–]\s*.+$", "Patient Name: [REDACTED]"),
-    (r"(?im)^\s*(?:uhid|mrn|hospital\s*id|patient\s*id|reg(?:istration)?\s*(?:no|number|id)?)\s*[:\-–]\s*.+$", "UHID: [REDACTED]"),
-    (r"(?im)^\s*(?:mobile|phone|contact|cell)\s*(?:no|number)?\s*[:\-–]\s*.+$", "Phone: [REDACTED]"),
-    (r"(?im)^\s*(?:address|addr|residence)\s*[:\-–]\s*.+$", "Address: [REDACTED]"),
+    (r"(?im)^\s*(?:patient\s*name|name\s*of\s*patient|pt\.?\s*name|name)\s*[:\-–]\s*.+$", "Patient Name: [REDACTED]"),
+    (r"(?im)^\s*(?:uhid|mrn|hospital\s*id|patient\s*id|abha(?:\s*(?:id|no|number))?|aadhaar(?:\s*(?:no|number))?|reg(?:istration)?\s*(?:no|number|id)?)\s*[:\-–]\s*.+$", "UHID: [REDACTED]"),
+    (r"(?im)^\s*(?:mobile|mob\.?|phone|ph\.?|tel(?:ephone)?|contact|cell)\s*(?:no\.?|number)?\s*[:\-–]\s*.+$", "Phone: [REDACTED]"),
+    (r"(?im)^\s*(?:e-?mail(?:\s*id)?)\s*[:\-–]\s*.+$", "Email: [REDACTED]"),
+    (r"(?im)^\s*(?:address|addr\.?|residence)\s*[:\-–]\s*.+$", "Address: [REDACTED]"),
 ]
 
 
@@ -637,7 +643,11 @@ def extract_record_from_bytes(
 
     extracted, recognized_fields = parse_medical_text(raw_text)
 
-    if kind == "image" and len(raw_text.strip()) < 40:
+    ocr_failed = any(
+        "image ocr failed" in w.lower() or "tesseract" in w.lower()
+        for w in warnings
+    )
+    if kind == "image" and not ocr_failed and len(raw_text.strip()) < 40:
         warnings.append(
             "This image appears handwritten or low-resolution, so few values were recognised. Please review the document and enter key vitals manually."
         )

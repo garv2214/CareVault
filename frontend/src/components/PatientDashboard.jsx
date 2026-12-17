@@ -283,11 +283,16 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
       setExtractionResult(res);
       const ext = res.extracted || {};
       if (ext.labMetrics && typeof ext.labMetrics === "object") {
-        setExtractedLabs(ext.labMetrics);
+        setExtractedLabs((prev) => {
+          const merged = { ...prev };
+          Object.entries(ext.labMetrics).forEach(([k, v]) => {
+            if (v !== null && v !== undefined && v !== "") {
+              merged[k] = v;
+            }
+          });
+          return merged;
+        });
         setShowExtractedLabs(true);
-      } else {
-        setExtractedLabs({});
-        setShowExtractedLabs(false);
       }
       setFormData((prev) => {
         const next = { ...prev };
@@ -332,6 +337,7 @@ export default function PatientDashboard({ user, wallet, onTriggerEmergency }) {
       setExtractionError(err.message || "Could not extract data from this file.");
     } finally {
       setExtracting(false);
+      if (e.target) e.target.value = "";
     }
   }
 

@@ -430,3 +430,50 @@ test("DoctorDashboard loads and renders the AI Emergency Clinical Brief for a pa
   expect(screen.getByText(/Elevated Creatinine: 2.6 mg\/dL/i)).toBeInTheDocument();
   expect(screen.getByText(/AI Clinical Decision Support — Verify against bedside assessment/i)).toBeInTheDocument();
 });
+
+test("PatientDashboard preserves manually entered fields when extraction returns nulls and does not auto-submit", async () => {
+  api.extractRecord.mockResolvedValue({
+    success: true,
+    extracted: {
+      title: null,
+      documentCategory: "General",
+      age: null,
+      bloodPressure: null,
+      systolicBp: null,
+      diastolicBp: null,
+      heartRate: 88,
+      spo2: null,
+      temperature: null,
+      bloodSugar: null,
+      symptoms: null,
+      diagnosis: null,
+      notes: null,
+      labMetrics: null,
+    },
+    recognizedFields: ["heartRate"],
+    rawText: "Pulse: 88 bpm",
+    warnings: [],
+    file: { name: "partial.png", mimeType: "image/png", size: 512 },
+  });
+
+  render(<PatientDashboard user={{ role: "patient", patientId: "pat-preserve" }} wallet={null} />);
+  fireEvent.click(screen.getByRole("button", { name: /Add Record/i }));
+
+  const form = document.querySelector(".record-form");
+  const numberInputs = form.querySelectorAll('input[type="number"]');
+  fireEvent.change(numberInputs[0], { target: { value: "44" } });
+  fireEvent.change(numberInputs[1], { target: { value: "126" } });
+
+  const fileInput = document.getElementById("record-file-upload");
+  const mockFile = new File(["img"], "partial.png", { type: "image/png" });
+  fireEvent.change(fileInput, { target: { files: [mockFile] } });
+
+  await waitFor(() => {
+    expect(api.extractRecord).toHaveBeenCalledWith(mockFile);
+  });
+
+  expect(await screen.findByDisplayValue("88")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("44")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("126")).toBeInTheDocument();
+  expect(api.addRecord).not.toHaveBeenCalled();
+});

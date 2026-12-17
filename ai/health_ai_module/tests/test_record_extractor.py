@@ -307,3 +307,29 @@ def test_low_spo2_elevates_critical_triage_risk():
     )
     assert lab_score >= 0.7
     assert len(lab_notes) >= 4
+
+
+def test_mask_header_pii_redacts_short_name_ph_email_and_abha():
+    text = (
+        "Name: Rajeshwar Rao\n"
+        "ABHA ID: 12-3456-7890-1234\n"
+        "Ph: +91 9876543210\n"
+        "Email: rajesh@example.com\n"
+        "BP: 128/82 mmHg\n"
+    )
+    masked = mask_header_pii(text)
+    assert "Rajeshwar" not in masked
+    assert "12-3456-7890-1234" not in masked
+    assert "9876543210" not in masked
+    assert "rajesh@example.com" not in masked
+    assert "BP: 128/82 mmHg" in masked
+
+
+def test_corrupted_pdf_and_image_return_warnings_without_crashing():
+    pdf_res = extract_record_from_bytes(b"%PDF-1.4\nCORRUPT", filename="bad.pdf", content_type="application/pdf")
+    assert pdf_res["recognizedFields"] == []
+    assert any("could not read pdf" in w.lower() for w in pdf_res["warnings"])
+
+    img_res = extract_record_from_bytes(b"\x89PNG\r\n\x1a\nCORRUPT", filename="bad.png", content_type="image/png")
+    assert img_res["recognizedFields"] == []
+    assert not any("handwritten" in w.lower() for w in img_res["warnings"])
