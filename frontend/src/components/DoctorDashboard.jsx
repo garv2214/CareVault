@@ -16,6 +16,12 @@ export default function DoctorDashboard({ user, wallet }) {
   const [emergencyMedications, setEmergencyMedications] = useState([]);
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState("");
+  const [showSlotForm, setShowSlotForm] = useState(false);
+  const [slotDate, setSlotDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [slotTimes, setSlotTimes] = useState("09:00,10:00,14:00,15:00");
+  const [slotSaving, setSlotSaving] = useState(false);
+  const [slotMessage, setSlotMessage] = useState("");
+  const [slotError, setSlotError] = useState("");
   const contract = wallet?.contract;
 
   const loadSchedule = useCallback(async () => {
@@ -89,18 +95,36 @@ export default function DoctorDashboard({ user, wallet }) {
     }
   }
 
-  async function manageSlots() {
-    const date = prompt("Enter date (YYYY-MM-DD):", new Date().toISOString().split("T")[0]);
-    if (!date) return;
-    const times = prompt("Enter times comma-separated:", "09:00,10:00,14:00,15:00");
-    if (!times) return;
+  async function submitSlots(e) {
+    if (e) e.preventDefault();
+    setSlotMessage("");
+    setSlotError("");
+    const date = slotDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setSlotError("Enter a valid date (YYYY-MM-DD).");
+      return;
+    }
+    const times = slotTimes.split(",").map((t) => t.trim()).filter(Boolean);
+    if (times.length === 0) {
+      setSlotError("Enter at least one time (e.g. 09:00, 14:00).");
+      return;
+    }
+    setSlotSaving(true);
     try {
-      await api.manageSlots({ doctorId: user.doctorId, date, times: times.split(",").map((t) => t.trim()) });
-      alert("Slots added!");
+      await api.manageSlots({ doctorId: user.doctorId, date, times });
+      setSlotMessage("Slots added.");
       loadSchedule();
     } catch (err) {
-      alert(err.message);
+      setSlotError(err.message || "Could not add slots.");
+    } finally {
+      setSlotSaving(false);
     }
+  }
+
+  function toggleSlotForm() {
+    setSlotMessage("");
+    setSlotError("");
+    setShowSlotForm((open) => !open);
   }
 
   return (
@@ -112,10 +136,54 @@ export default function DoctorDashboard({ user, wallet }) {
             {user?.name || "Care Vault Doctor Portal"} · Every Second Counts. Verified On-Chain Patient Access
           </p>
         </div>
-        <button type="button" className="btn-primary" onClick={manageSlots}>
-          Manage Time Slots
+        <button type="button" className="btn-primary" onClick={toggleSlotForm}>
+          {showSlotForm ? "Close Slot Form" : "Manage Time Slots"}
         </button>
       </div>
+
+      {showSlotForm && (
+        <div className="cv-card cv-reveal">
+          <h3>Add Time Slots</h3>
+          <form onSubmit={submitSlots} noValidate>
+            <div className="form-group">
+              <label htmlFor="slot-date">Date</label>
+              <input
+                id="slot-date"
+                type="date"
+                value={slotDate}
+                onChange={(e) => setSlotDate(e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="slot-times">Times (comma-separated)</label>
+              <input
+                id="slot-times"
+                value={slotTimes}
+                onChange={(e) => setSlotTimes(e.target.value)}
+                placeholder="09:00,10:00,14:00,15:00"
+              />
+            </div>
+            {slotError && (
+              <div className="inline-error-banner" role="alert">
+                {slotError}
+              </div>
+            )}
+            {slotMessage && (
+              <div className="inline-success-banner" role="status">
+                {slotMessage}
+              </div>
+            )}
+            <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.75rem" }}>
+              <button type="submit" className="btn-primary" disabled={slotSaving}>
+                {slotSaving ? "Saving..." : "Add Slots"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={toggleSlotForm}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <div className="doctor-grid">
         {/* Patient Records Request Card */}

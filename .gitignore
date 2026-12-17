@@ -6,6 +6,8 @@
 # Local JSON database (contains user data / OTPs — never commit)
 backend/db/carevault*.json
 backend/db/*.tmp.*
+backend/db/*.sqlite*
+backend/db/*.corrupt-*
 
 # Node
 node_modules/

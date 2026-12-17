@@ -24,6 +24,7 @@ export default function EmergencyAccess({
   const [emergencyBrief, setEmergencyBrief] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState("");
   const [sessionActive, setSessionActive] = useState(Boolean(emergencyTriggered));
   const [secondsLeft, setSecondsLeft] = useState(BREAK_GLASS_WINDOW_SECONDS);
   const contract = wallet?.contract;
@@ -63,9 +64,10 @@ export default function EmergencyAccess({
 
   async function handleEmergencyAccess() {
     if (!patientId || !reason) {
-      alert("Please fill patient ID and reason");
+      setFormError("Please fill patient ID and reason");
       return;
     }
+    setFormError("");
     setLoading(true);
     try {
       if (contract && wallet?.account) {
@@ -107,7 +109,7 @@ export default function EmergencyAccess({
       }
       loadAuditLogs(patientId);
     } catch (err) {
-      alert("Error: " + err.message);
+      setFormError("Error: " + err.message);
     } finally {
       setLoading(false);
     }
@@ -136,6 +138,12 @@ export default function EmergencyAccess({
         {emergencyTriggered && (
           <div className="emergency-alert-banner">
             Emergency alert has been triggered. Contacts and ambulance service have been notified.
+          </div>
+        )}
+
+        {formError && (
+          <div className="inline-error-banner" role="alert">
+            {formError}
           </div>
         )}
 

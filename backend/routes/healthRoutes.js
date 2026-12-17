@@ -6,6 +6,20 @@ const {
   addEmergencyContact, getEmergencyContacts, grantAccessOnChain, getAuditLog,
 } = require("../controllers/healthController");
 const { authMiddleware } = require("../middleware/auth");
+const { validateBody } = require("../middleware/validate");
+
+const triggerEmergencySchema = {
+  patientId: { required: true, type: "string", minLength: 1, maxLength: 128 },
+  reason: { required: true, type: "string", minLength: 1, maxLength: 1000 },
+  location: { type: "string", maxLength: 500 },
+};
+
+const emergencyContactSchema = {
+  patientId: { required: true, type: "string", minLength: 1, maxLength: 128 },
+  name: { required: true, type: "string", minLength: 1, maxLength: 120 },
+  phone: { required: true, type: "string", minLength: 3, maxLength: 32 },
+  relationship: { type: "string", maxLength: 80 },
+};
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -28,8 +42,8 @@ router.get("/", authMiddleware, getAllRecords);
 router.post("/", authMiddleware, addRecord);
 router.post("/extract", authMiddleware, handleSingleFileUpload, extractRecordFromUpload);
 router.get("/emergency/:patientId", authMiddleware, getEmergencySummary);
-router.post("/emergency/trigger", authMiddleware, triggerEmergency);
-router.post("/emergency-contacts", authMiddleware, addEmergencyContact);
+router.post("/emergency/trigger", authMiddleware, validateBody(triggerEmergencySchema), triggerEmergency);
+router.post("/emergency-contacts", authMiddleware, validateBody(emergencyContactSchema), addEmergencyContact);
 router.get("/emergency-contacts/:patientId", authMiddleware, getEmergencyContacts);
 router.post("/grant-access", authMiddleware, grantAccessOnChain);
 router.get("/audit/:patientId", authMiddleware, getAuditLog);

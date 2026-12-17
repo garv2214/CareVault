@@ -2,15 +2,69 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-// In production, point DB_PATH at a persistent volume (e.g. /data/carevault.json),
-// otherwise data is lost on every redeploy.
+// Persistence is pluggable via DB_DRIVER:
+//   json   (default) — atomic temp+rename JSON document; zero dependencies.
+//   sqlite (opt-in)  — Node's built-in node:sqlite (Node >= 22.5). Stores the
+//                      aggregate document transactionally (WAL) and mirrors the
+//                      audit log into an append-only `audit_events` table.
+// In production, point DB_PATH at a persistent volume (e.g. /data/carevault.json
+// or /data/carevault.sqlite), otherwise data is lost on every redeploy.
 // Under Jest (NODE_ENV=test) we NEVER touch the real dev database: resetDb() in the
 // test suites would otherwise wipe every user and record in backend/db/carevault.json.
+const DB_DRIVER = String(process.env.DB_DRIVER || "json").toLowerCase();
+const TEST_MODE = process.env.NODE_ENV === "test";
 const DB_PATH = process.env.DB_PATH || (
-  process.env.NODE_ENV === "test"
-    ? path.join(os.tmpdir(), `carevault-test-${process.pid}.json`)
-    : path.join(__dirname, "carevault.json")
+  DB_DRIVER === "sqlite"
+    ? (TEST_MODE
+      ? path.join(os.tmpdir(), `carevault-test-${process.pid}.sqlite`)
+      : path.join(__dirname, "carevault.sqlite"))
+    : (TEST_MODE
+      ? path.join(os.tmpdir(), `carevault-test-${process.pid}.json`)
+      : path.join(__dirname, "carevault.json"))
 );
+
+let store = null;
+let activeDriver = DB_DRIVER;
+
+function getStore() {
+  if (store) return store;
+  if (DB_DRIVER !== "sqlite") return null;
+  try {
+    const { createSqliteStore } = require("./sqliteStore");
+    store = createSqliteStore(DB_PATH);
+    activeDriver = "sqlite";
+    return store;
+  } catch (err) {
+    console.warn(`⚠️ SQLite driver unavailable (${err.message}); falling back to JSON persistence`);
+    activeDriver = "json";
+    return null;
+  }
+}
+
+function readJsonStore() {
+  if (!fs.existsSync(DB_PATH)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
+  } catch (e) {
+    // Never silently overwrite a corrupt DB with an empty one — keep a copy first.
+    const corruptCopy = `${DB_PATH}.corrupt-${Date.now()}`;
+    fs.copyFileSync(DB_PATH, corruptCopy);
+    console.error(`❌ Could not parse ${DB_PATH} (${e.message}). Copied to ${corruptCopy}; starting fresh.`);
+    return null;
+  }
+}
+
+function writeJsonStore(payload) {
+  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+  try {
+    const tempPath = `${DB_PATH}.tmp.${Date.now()}`;
+    fs.writeFileSync(tempPath, payload);
+    fs.renameSync(tempPath, DB_PATH);
+  } catch (err) {
+    // Fallback direct write
+    fs.writeFileSync(DB_PATH, payload);
+  }
+}
 
 const DEFAULT_DATA = {
   users: [],
@@ -99,23 +153,13 @@ function upgradePlaceholderDoctorNames() {
 }
 
 function load() {
-  if (fs.existsSync(DB_PATH)) {
-    let parsed;
-    try {
-      parsed = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
-    } catch (e) {
-      // Never silently overwrite a corrupt DB with an empty one — keep a copy first.
-      const corruptCopy = `${DB_PATH}.corrupt-${Date.now()}`;
-      fs.copyFileSync(DB_PATH, corruptCopy);
-      console.error(`❌ Could not parse ${DB_PATH} (${e.message}). Copied to ${corruptCopy}; starting fresh.`);
-      parsed = null;
-    }
-    if (parsed) {
-      data = { ...JSON.parse(JSON.stringify(DEFAULT_DATA)), ...parsed };
-      upgradePlaceholderDoctorNames();
-      replenishSlots();
-      return data;
-    }
+  const sqlite = getStore();
+  const parsed = sqlite ? sqlite.read() : readJsonStore();
+  if (parsed) {
+    data = { ...JSON.parse(JSON.stringify(DEFAULT_DATA)), ...parsed };
+    upgradePlaceholderDoctorNames();
+    replenishSlots();
+    return data;
   }
   data = JSON.parse(JSON.stringify(DEFAULT_DATA));
   seedDoctors();
@@ -125,15 +169,12 @@ function load() {
 
 function save() {
   if (!data) return;
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  try {
-    const tempPath = `${DB_PATH}.tmp.${Date.now()}`;
-    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2));
-    fs.renameSync(tempPath, DB_PATH);
-  } catch (err) {
-    // Fallback direct write
-    fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2));
+  const sqlite = getStore();
+  if (sqlite) {
+    sqlite.write(data);
+    return;
   }
+  writeJsonStore(JSON.stringify(data, null, 2));
 }
 
 function resetDb() {
@@ -228,4 +269,14 @@ function generateId(prefix) {
   return `${prefix}-${Date.now()}-${require("crypto").randomBytes(4).toString("hex")}`;
 }
 
-module.exports = { load, save, resetDb, getDb, generateId, replenishSlots, DB_PATH };
+module.exports = {
+  load,
+  save,
+  resetDb,
+  getDb,
+  generateId,
+  replenishSlots,
+  DB_PATH,
+  getDriver: () => activeDriver,
+  getStore: () => getStore(),
+};

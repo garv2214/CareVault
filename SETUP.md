@@ -56,6 +56,8 @@ DEPLOYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf
 AES_SECRET_KEY=01234567890123456789012345678901
 AI_SERVICE_URL=http://localhost:8001
 JWT_SECRET=carevault-dev-secret
+# Optional: DB_DRIVER=json (default) | sqlite (Node >= 22.5)
+# Optional IPFS: PINATA_JWT=... (or IPFS_PROJECT_ID + IPFS_PROJECT_SECRET, or IPFS_API_URL)
 ```
 
 ### frontend/.env
@@ -64,6 +66,31 @@ PORT=3001
 REACT_APP_API_URL=http://localhost:5001/api
 REACT_APP_CONTRACT_ADDRESS=<from deploy output>
 ```
+
+> Optional: set `DB_DRIVER=sqlite` in `backend/.env` (Node ≥ 22.5) to persist the
+> aggregate document transactionally with WAL + an append-only `audit_events` table.
+
+## Docker Compose
+
+```bash
+export JWT_SECRET=change-me
+export AES_SECRET_KEY=01234567890123456789012345678901
+docker compose up --build
+# frontend http://localhost:3001 · backend http://localhost:5001 · ai http://localhost:8001
+```
+
+## Tests
+
+```bash
+cd ai && ./venv/bin/pytest -q                                  # AI service
+cd backend && npm test                                         # Backend (Jest)
+cd frontend && CI=true npm test -- --watchAll=false            # Frontend
+cd frontend && npm run build                                   # Production build
+cd blockchain && npx hardhat test                              # Smart contracts
+```
+
+CI runs all of the above on push/PR via `.github/workflows/ci.yml`.
+See `docs/ARCHITECTURE.md` for design trade-offs, limitations, and the 10× scaling plan.
 
 ## API Modules
 

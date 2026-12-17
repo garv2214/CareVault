@@ -1,0 +1,10 @@
+node_modules
+npm-debug.log
+.env
+.env.*
+db/*.json
+db/*.sqlite*
+__tests__
+tests
+coverage
+.git
