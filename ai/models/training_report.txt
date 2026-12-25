@@ -1,20 +1,52 @@
 ================================================================================
                     EMERGENCY PREDICTION MODEL - TRAINING REPORT
 ================================================================================
-Total Samples: 6000
-Emergency Cases: 3000
-Stable Cases: 3000
+Data Source: synthetic_clinical_triage
+Total Samples: 12000
+Emergency Cases: 1215 (10.1%)
+Stable Cases: 10785
+Group-Stratified CV: False
 Features (21): age, weight_kg, heart_rate, blood_pressure_systolic, blood_pressure_diastolic, oxygen_saturation, temperature, respiration_rate, pain_level, consciousness_score, num_conditions, blood_sugar, wbc, hemoglobin, platelets, creatinine, potassium, alt, ph, pco2, lactate
-Best Model: RandomForest (F1=1.0000, CV-F1=1.0000)
 
-Top Feature Importances:
-  - heart_rate: 0.2673
-  - respiration_rate: 0.2012
-  - lactate: 0.0867
-  - ph: 0.0768
-  - oxygen_saturation: 0.0738
-  - potassium: 0.0516
-  - platelets: 0.0469
-  - num_conditions: 0.0393
-  - blood_pressure_systolic: 0.0366
-  - creatinine: 0.0213
+Best Model (by CV PR-AUC): HistGradientBoosting (calibrated via isotonic)
+Optimized Operating Threshold (Recall >= 0.85): 0.1365
+Calibrated Tier Thresholds: {'moderate': 0.05, 'high': 0.1365, 'critical': 0.5895}
+
+5-Fold Leak-Free CV Comparison:
+  - HistGradientBoosting  : PR-AUC=0.8138±0.0291, ROC-AUC=0.9535, LogLoss=0.2077, Brier=0.0553
+  - RandomForest          : PR-AUC=0.8092±0.0225, ROC-AUC=0.9535, LogLoss=0.1924, Brier=0.0467
+  - GradientBoosting      : PR-AUC=0.8085±0.0342, ROC-AUC=0.9529, LogLoss=0.2060, Brier=0.0550
+
+Untouched Holdout Test Metrics (HistGradientBoosting calibrated @ th=0.1365):
+  - PR-AUC:      0.8036
+  - ROC-AUC:     0.9429
+  - Precision:   0.5802
+  - Recall:      0.8189
+  - F1:          0.6792
+  - Log-Loss:    0.1420
+  - Brier Score: 0.0373
+  - Confusion Matrix: TN=2013, FP=144, FN=44, TP=199
+
+Classification Report (Holdout):
+              precision    recall  f1-score   support
+
+      STABLE     0.9786    0.9332    0.9554      2157
+   EMERGENCY     0.5802    0.8189    0.6792       243
+
+    accuracy                         0.9217      2400
+   macro avg     0.7794    0.8761    0.8173      2400
+weighted avg     0.9383    0.9217    0.9274      2400
+
+Top Feature Importances (Holdout Permutation PR-AUC):
+  - heart_rate: 0.3769
+  - consciousness_score: 0.2473
+  - blood_pressure_diastolic: 0.0918
+  - respiration_rate: 0.0909
+  - oxygen_saturation: 0.0462
+  - age: 0.0443
+  - pain_level: 0.0346
+  - blood_pressure_systolic: 0.0318
+  - num_conditions: 0.0227
+  - temperature: 0.0099
+  - hemoglobin: 0.0023
+  - pco2: 0.0008

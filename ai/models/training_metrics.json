@@ -1,0 +1,336 @@
+{
+  "best_model": "HistGradientBoosting",
+  "calibration_method": "isotonic",
+  "optimal_threshold": 0.1365,
+  "tier_thresholds": {
+    "moderate": 0.05,
+    "high": 0.1365,
+    "critical": 0.5895
+  },
+  "dataset_summary": {
+    "source": "synthetic_clinical_triage",
+    "total_samples": 12000,
+    "emergency_cases": 1215,
+    "stable_cases": 10785,
+    "emergency_prevalence": 0.1013,
+    "num_features": 21,
+    "uses_group_cv": false,
+    "lab_missing_rates": {
+      "blood_sugar": 0.646,
+      "wbc": 0.6453,
+      "hemoglobin": 0.6457,
+      "platelets": 0.6523,
+      "creatinine": 0.8007,
+      "potassium": 0.7995,
+      "alt": 0.797,
+      "ph": 0.7963,
+      "pco2": 0.7957,
+      "lactate": 0.7979
+    },
+    "phenotypes": {
+      "stable_general": 10118,
+      "borderline_stable": 634,
+      "triage_decompensation": 442,
+      "hypertensive_crisis": 173,
+      "sepsis_leukocytosis": 173,
+      "respiratory_failure": 172,
+      "hepatic_renal_injury": 144,
+      "diabetic_emergency": 144
+    }
+  },
+  "cv_metrics": {
+    "cv_pr_auc_mean": 0.8137721330002601,
+    "cv_pr_auc_std": 0.02909953912726776,
+    "cv_roc_auc_mean": 0.9535190174210746,
+    "cv_roc_auc_std": 0.007485621587892136,
+    "cv_log_loss_mean": 0.20766028336452033,
+    "cv_brier_mean": 0.055343727697481346,
+    "cv_f1_mean": 0.7085703407958643,
+    "cv_f1_std": 0.013583592717547303,
+    "cv_accuracy_mean": 0.9297916666666668,
+    "cv_accuracy_std": 0.003999240379260911,
+    "oof_calibrated_metrics": {
+      "threshold": 0.1365,
+      "pr_auc": 0.8153215322414973,
+      "roc_auc": 0.9553757528841879,
+      "log_loss": 0.1289715701125786,
+      "brier_score": 0.034199692234843045,
+      "accuracy": 0.9215625,
+      "precision": 0.5764131193300768,
+      "recall": 0.8497942386831275,
+      "f1": 0.6869022869022869,
+      "confusion_matrix": {
+        "TN": 8021,
+        "FP": 607,
+        "FN": 146,
+        "TP": 826
+      },
+      "classification_report": {
+        "STABLE": {
+          "precision": 0.9821231786457696,
+          "recall": 0.92964765878535,
+          "f1-score": 0.955165227746353,
+          "support": 8628.0
+        },
+        "EMERGENCY": {
+          "precision": 0.5764131193300768,
+          "recall": 0.8497942386831275,
+          "f1-score": 0.6869022869022869,
+          "support": 972.0
+        },
+        "accuracy": 0.9215625,
+        "macro avg": {
+          "precision": 0.7792681489879232,
+          "recall": 0.8897209487342388,
+          "f1-score": 0.82103375732432,
+          "support": 9600.0
+        },
+        "weighted avg": {
+          "precision": 0.9410450351400556,
+          "recall": 0.9215625,
+          "f1-score": 0.9280036049858912,
+          "support": 9600.0
+        }
+      }
+    },
+    "all_candidates": {
+      "HistGradientBoosting": {
+        "cv_pr_auc_mean": 0.8137721330002601,
+        "cv_pr_auc_std": 0.02909953912726776,
+        "cv_roc_auc_mean": 0.9535190174210746,
+        "cv_roc_auc_std": 0.007485621587892136,
+        "cv_log_loss_mean": 0.20766028336452033,
+        "cv_brier_mean": 0.055343727697481346,
+        "cv_f1_mean": 0.7085703407958643,
+        "cv_f1_std": 0.013583592717547303,
+        "cv_accuracy_mean": 0.9297916666666668,
+        "cv_accuracy_std": 0.003999240379260911
+      },
+      "RandomForest": {
+        "cv_pr_auc_mean": 0.8092171579412699,
+        "cv_pr_auc_std": 0.022494750503757103,
+        "cv_roc_auc_mean": 0.9534545037306756,
+        "cv_roc_auc_std": 0.0048223856852803474,
+        "cv_log_loss_mean": 0.1924107611208476,
+        "cv_brier_mean": 0.046695116048729335,
+        "cv_f1_mean": 0.7504535432653563,
+        "cv_f1_std": 0.022864930610352965,
+        "cv_accuracy_mean": 0.9497916666666667,
+        "cv_accuracy_std": 0.0046770717334674175
+      },
+      "GradientBoosting": {
+        "cv_pr_auc_mean": 0.8084990319075205,
+        "cv_pr_auc_std": 0.034155242490812636,
+        "cv_roc_auc_mean": 0.9529397434780978,
+        "cv_roc_auc_std": 0.005370434073666534,
+        "cv_log_loss_mean": 0.20600656393053102,
+        "cv_brier_mean": 0.05504860714411412,
+        "cv_f1_mean": 0.7070426319575523,
+        "cv_f1_std": 0.018132115742295205,
+        "cv_accuracy_mean": 0.9296875,
+        "cv_accuracy_std": 0.004431676538788066
+      }
+    }
+  },
+  "holdout_results": {
+    "HistGradientBoosting": {
+      "threshold": 0.1365,
+      "pr_auc": 0.8035923452539517,
+      "roc_auc": 0.9428990882398393,
+      "log_loss": 0.14197519113241058,
+      "brier_score": 0.03734366494277306,
+      "accuracy": 0.9216666666666666,
+      "precision": 0.5801749271137027,
+      "recall": 0.8189300411522634,
+      "f1": 0.6791808873720137,
+      "confusion_matrix": {
+        "TN": 2013,
+        "FP": 144,
+        "FN": 44,
+        "TP": 199
+      },
+      "classification_report": {
+        "STABLE": {
+          "precision": 0.9786096256684492,
+          "recall": 0.933240611961057,
+          "f1-score": 0.9553868058851448,
+          "support": 2157.0
+        },
+        "EMERGENCY": {
+          "precision": 0.5801749271137027,
+          "recall": 0.8189300411522634,
+          "f1-score": 0.6791808873720137,
+          "support": 243.0
+        },
+        "accuracy": 0.9216666666666666,
+        "macro avg": {
+          "precision": 0.7793922763910759,
+          "recall": 0.8760853265566602,
+          "f1-score": 0.8172838466285792,
+          "support": 2400.0
+        },
+        "weighted avg": {
+          "precision": 0.9382681124397811,
+          "recall": 0.9216666666666666,
+          "f1-score": 0.9274209566356902,
+          "support": 2400.0
+        }
+      }
+    },
+    "RandomForest": {
+      "threshold": 0.5,
+      "pr_auc": 0.8045677269648406,
+      "roc_auc": 0.9395651253169411,
+      "log_loss": 0.20204501394723653,
+      "brier_score": 0.049985314495663034,
+      "accuracy": 0.9425,
+      "precision": 0.7142857142857143,
+      "recall": 0.720164609053498,
+      "f1": 0.7172131147540983,
+      "confusion_matrix": {
+        "TN": 2087,
+        "FP": 70,
+        "FN": 68,
+        "TP": 175
+      },
+      "classification_report": {
+        "STABLE": {
+          "precision": 0.9684454756380511,
+          "recall": 0.9675475197032916,
+          "f1-score": 0.9679962894248608,
+          "support": 2157.0
+        },
+        "EMERGENCY": {
+          "precision": 0.7142857142857143,
+          "recall": 0.720164609053498,
+          "f1-score": 0.7172131147540983,
+          "support": 243.0
+        },
+        "accuracy": 0.9425,
+        "macro avg": {
+          "precision": 0.8413655949618827,
+          "recall": 0.8438560643783948,
+          "f1-score": 0.8426047020894796,
+          "support": 2400.0
+        },
+        "weighted avg": {
+          "precision": 0.9427117998011268,
+          "recall": 0.9425,
+          "f1-score": 0.9426044929894462,
+          "support": 2400.0
+        }
+      }
+    },
+    "GradientBoosting": {
+      "threshold": 0.5,
+      "pr_auc": 0.8055716630492051,
+      "roc_auc": 0.9406163491055058,
+      "log_loss": 0.20861533102748425,
+      "brier_score": 0.0571327261896424,
+      "accuracy": 0.9233333333333333,
+      "precision": 0.5896656534954408,
+      "recall": 0.7983539094650206,
+      "f1": 0.6783216783216783,
+      "confusion_matrix": {
+        "TN": 2022,
+        "FP": 135,
+        "FN": 49,
+        "TP": 194
+      },
+      "classification_report": {
+        "STABLE": {
+          "precision": 0.9763399323998069,
+          "recall": 0.9374130737134909,
+          "f1-score": 0.956480605487228,
+          "support": 2157.0
+        },
+        "EMERGENCY": {
+          "precision": 0.5896656534954408,
+          "recall": 0.7983539094650206,
+          "f1-score": 0.6783216783216783,
+          "support": 243.0
+        },
+        "accuracy": 0.9233333333333333,
+        "macro avg": {
+          "precision": 0.7830027929476238,
+          "recall": 0.8678834915892557,
+          "f1-score": 0.8174011419044531,
+          "support": 2400.0
+        },
+        "weighted avg": {
+          "precision": 0.9371891616607397,
+          "recall": 0.9233333333333333,
+          "f1-score": 0.9283170141117161,
+          "support": 2400.0
+        }
+      }
+    },
+    "HistGradientBoosting_calibrated": {
+      "threshold": 0.1365,
+      "pr_auc": 0.8035923452539517,
+      "roc_auc": 0.9428990882398393,
+      "log_loss": 0.14197519113241058,
+      "brier_score": 0.03734366494277306,
+      "accuracy": 0.9216666666666666,
+      "precision": 0.5801749271137027,
+      "recall": 0.8189300411522634,
+      "f1": 0.6791808873720137,
+      "confusion_matrix": {
+        "TN": 2013,
+        "FP": 144,
+        "FN": 44,
+        "TP": 199
+      },
+      "classification_report": {
+        "STABLE": {
+          "precision": 0.9786096256684492,
+          "recall": 0.933240611961057,
+          "f1-score": 0.9553868058851448,
+          "support": 2157.0
+        },
+        "EMERGENCY": {
+          "precision": 0.5801749271137027,
+          "recall": 0.8189300411522634,
+          "f1-score": 0.6791808873720137,
+          "support": 243.0
+        },
+        "accuracy": 0.9216666666666666,
+        "macro avg": {
+          "precision": 0.7793922763910759,
+          "recall": 0.8760853265566602,
+          "f1-score": 0.8172838466285792,
+          "support": 2400.0
+        },
+        "weighted avg": {
+          "precision": 0.9382681124397811,
+          "recall": 0.9216666666666666,
+          "f1-score": 0.9274209566356902,
+          "support": 2400.0
+        }
+      }
+    }
+  },
+  "feature_importances": {
+    "heart_rate": 0.376923,
+    "consciousness_score": 0.247311,
+    "blood_pressure_diastolic": 0.091809,
+    "respiration_rate": 0.090912,
+    "oxygen_saturation": 0.04616,
+    "age": 0.044315,
+    "pain_level": 0.034612,
+    "blood_pressure_systolic": 0.031777,
+    "num_conditions": 0.022698,
+    "temperature": 0.009897,
+    "hemoglobin": 0.002319,
+    "pco2": 0.000775,
+    "blood_sugar": 0.000292,
+    "weight_kg": 0.000199,
+    "wbc": 0.0,
+    "platelets": 0.0,
+    "creatinine": 0.0,
+    "potassium": 0.0,
+    "alt": 0.0,
+    "ph": 0.0,
+    "lactate": 0.0
+  }
+}
