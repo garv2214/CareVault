@@ -2,8 +2,17 @@ const express = require("express");
 const multer = require("multer");
 const router = express.Router();
 const {
-  getAllRecords, addRecord, extractRecordFromUpload, getEmergencySummary, triggerEmergency,
-  addEmergencyContact, getEmergencyContacts, grantAccessOnChain, getAuditLog,
+  getAllRecords,
+  addRecord,
+  extractRecordFromUpload,
+  getEmergencySummary,
+  triggerEmergency,
+  authorizeEmergencyResponder,
+  setEmergencyRecoveryToken,
+  addEmergencyContact,
+  getEmergencyContacts,
+  grantAccessOnChain,
+  getAuditLog,
 } = require("../controllers/healthController");
 const { authMiddleware } = require("../middleware/auth");
 const { validateBody } = require("../middleware/validate");
@@ -12,6 +21,23 @@ const triggerEmergencySchema = {
   patientId: { required: true, type: "string", minLength: 1, maxLength: 128 },
   reason: { required: true, type: "string", minLength: 1, maxLength: 1000 },
   location: { type: "string", maxLength: 500 },
+  walletAddress: { type: "string", maxLength: 64 },
+  recoveryToken: { type: "string", maxLength: 256 },
+  hashedToken: { type: "string", maxLength: 128 },
+  onChainTxHash: { type: "string", maxLength: 128 },
+  grantId: { type: "string", maxLength: 128 },
+  walletSkipped: { type: "boolean" },
+};
+
+const authorizeResponderSchema = {
+  patientId: { required: true, type: "string", minLength: 1, maxLength: 128 },
+  responderAddress: { required: true, type: "string", minLength: 42, maxLength: 64 },
+};
+
+const emergencyTokenSchema = {
+  patientId: { required: true, type: "string", minLength: 1, maxLength: 128 },
+  recoveryToken: { type: "string", minLength: 4, maxLength: 256 },
+  hashedToken: { type: "string", minLength: 66, maxLength: 66 },
 };
 
 const emergencyContactSchema = {
@@ -43,6 +69,9 @@ router.post("/", authMiddleware, addRecord);
 router.post("/extract", authMiddleware, handleSingleFileUpload, extractRecordFromUpload);
 router.get("/emergency/:patientId", authMiddleware, getEmergencySummary);
 router.post("/emergency/trigger", authMiddleware, validateBody(triggerEmergencySchema), triggerEmergency);
+router.post("/emergency/alert", authMiddleware, validateBody(triggerEmergencySchema), triggerEmergency);
+router.post("/emergency/authorize-responder", authMiddleware, validateBody(authorizeResponderSchema), authorizeEmergencyResponder);
+router.post("/emergency/token", authMiddleware, validateBody(emergencyTokenSchema), setEmergencyRecoveryToken);
 router.post("/emergency-contacts", authMiddleware, validateBody(emergencyContactSchema), addEmergencyContact);
 router.get("/emergency-contacts/:patientId", authMiddleware, getEmergencyContacts);
 router.post("/grant-access", authMiddleware, grantAccessOnChain);

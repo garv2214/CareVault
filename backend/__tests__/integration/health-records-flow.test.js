@@ -21,6 +21,7 @@ describe("Integration: Health Records Flow", () => {
       id: "usr-resp-101",
       role: "responder",
       name: "Paramedic Mike",
+      walletAddress: "0x2222222222222222222222222222222222222222",
     });
   });
 
@@ -68,9 +69,34 @@ describe("Integration: Health Records Flow", () => {
     // In test environment without local Hardhat node, catch error gracefully
     expect([200, 500]).toContain(grantRes.status);
 
-    // 4. Access Emergency Summary (requires auth)
-    const summaryRes = await request(app)
+    // 4. Direct Emergency Summary GET without active grant must be denied (403)
+    const deniedSummary = await request(app)
       .get(`/api/health/emergency/${patientId}`)
+      .set("Authorization", `Bearer ${responderToken}`);
+    expect(deniedSummary.status).toBe(403);
+
+    // 5. Pre-authorize responder and activate 2-hour emergency grant, then fetch summary
+    await request(app)
+      .post("/api/health/emergency/authorize-responder")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({
+        patientId,
+        responderAddress: "0x2222222222222222222222222222222222222222",
+      })
+      .expect(201);
+
+    const triggerRes = await request(app)
+      .post("/api/health/emergency/trigger")
+      .set("Authorization", `Bearer ${responderToken}`)
+      .send({
+        patientId,
+        reason: "Ambulance emergency triage",
+        walletAddress: "0x2222222222222222222222222222222222222222",
+      });
+    expect(triggerRes.status).toBe(200);
+
+    const summaryRes = await request(app)
+      .get(`/api/health/emergency/${patientId}?grantId=${triggerRes.body.grantId}`)
       .set("Authorization", `Bearer ${responderToken}`);
 
     expect(summaryRes.status).toBe(200);

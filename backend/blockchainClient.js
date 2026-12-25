@@ -6,16 +6,23 @@ const PRIVATE_KEY = process.env.DEPLOYER_PRIVATE_KEY || "";
 const CONTRACT_ADDRESS = process.env.HEALTH_CONTRACT_ADDRESS || "";
 
 const CONTRACT_ABI = [
+  "function admin() external view returns (address)",
+  "function EMERGENCY_WINDOW() external view returns (uint256)",
   "function registerPatient(string _patientId) external",
   "function addRecord(string _patientId, string _ipfsHash, string _contentHash) external",
   "function grantAccess(string _patientId, address _grantee, uint256 _expiresAt) external",
   "function revokeAccess(string _patientId, address _grantee) external",
   "function authorizeEmergency(string _patientId, address _responder) external",
+  "function deauthorizeEmergency(string _patientId, address _responder) external",
   "function emergencyAccess(string _patientId, string _reason) external",
   "function breakGlassAccess(string _patientId, string _hashedToken, string _reason) external",
+  "function patientEmergencySOS(string _patientId, string _reason) external",
   "function setEmergencyToken(string _patientId, string _hashedToken) external",
   "function hasAccess(string _patientId, address _addr) external view returns (bool)",
   "function isEmergencyAuthorized(string _patientId, address _addr) external view returns (bool)",
+  "function hasActiveEmergencyGrant(string _patientId, address _accessor) external view returns (bool)",
+  "function getEmergencyGrant(string _patientId, address _accessor) external view returns (bool, uint256, uint256, string, string)",
+  "function hasEmergencyToken(string _patientId) external view returns (bool)",
   "function getRecordCount() external view returns (uint256)",
   "function getRecordById(uint256) external view returns (uint256, string, string, string, uint256, address)",
   "function getRecordIdsForPatient(string) external view returns (uint256[])",
@@ -25,8 +32,8 @@ const CONTRACT_ABI = [
   "function patientOwners(string) external view returns (address)",
   "event RecordAdded(uint256 indexed id, string patientId, string ipfsHash, string contentHash, address indexed uploader)",
   "event AccessGranted(string indexed patientId, address indexed grantee, uint256 expiresAt)",
-  "event EmergencyAccessed(string indexed patientId, address indexed accessor, string reason, uint256 timestamp)",
-  "event BreakGlassAccess(string indexed patientId, address indexed accessor, string reason, uint256 timestamp)",
+  "event EmergencyAccessed(string indexed patientId, address indexed accessor, string reason, uint256 timestamp, uint256 expiresAt)",
+  "event BreakGlassAccess(string indexed patientId, address indexed accessor, string reason, uint256 timestamp, uint256 expiresAt)",
 ];
 
 let provider, signer, contract;
@@ -57,6 +64,18 @@ async function init() {
   console.log("Signer:", addr, "Balance:", ethers.formatEther(bal), "ETH");
 }
 
+function hashEmergencyToken(rawToken) {
+  const str = String(rawToken || "").trim();
+  if (/^0x[a-fA-F0-9]{64}$/.test(str)) {
+    return str.toLowerCase();
+  }
+  return ethers.keccak256(ethers.toUtf8Bytes(str)).toLowerCase();
+}
+
+async function getAdmin() {
+  return await contract.admin();
+}
+
 async function registerPatient(patientId) {
   const tx = await contract.registerPatient(patientId);
   return await tx.wait();
@@ -82,6 +101,11 @@ async function authorizeEmergency(patientId, responderAddress) {
   return await tx.wait();
 }
 
+async function deauthorizeEmergency(patientId, responderAddress) {
+  const tx = await contract.deauthorizeEmergency(patientId, responderAddress);
+  return await tx.wait();
+}
+
 async function emergencyAccess(patientId, reason) {
   const tx = await contract.emergencyAccess(patientId, reason);
   return await tx.wait();
@@ -92,9 +116,44 @@ async function breakGlassAccess(patientId, hashedToken, reason) {
   return await tx.wait();
 }
 
+async function patientEmergencySOS(patientId, reason) {
+  const tx = await contract.patientEmergencySOS(patientId, reason);
+  return await tx.wait();
+}
+
 async function setEmergencyToken(patientId, hashedToken) {
   const tx = await contract.setEmergencyToken(patientId, hashedToken);
   return await tx.wait();
+}
+
+async function isEmergencyAuthorized(patientId, addr) {
+  return await contract.isEmergencyAuthorized(patientId, addr);
+}
+
+async function hasActiveEmergencyGrant(patientId, accessor) {
+  return await contract.hasActiveEmergencyGrant(patientId, accessor);
+}
+
+async function getEmergencyGrant(patientId, accessor) {
+  const [active, grantedAt, expiresAt, authPath, reason] = await contract.getEmergencyGrant(patientId, accessor);
+  return {
+    active: Boolean(active),
+    grantedAt: Number(grantedAt),
+    expiresAt: Number(expiresAt),
+    authPath,
+    reason,
+  };
+}
+
+async function hasEmergencyToken(patientId) {
+  return await contract.hasEmergencyToken(patientId);
+}
+
+async function verifyTransactionReceipt(txHash) {
+  if (!provider || !txHash) return null;
+  const receipt = await provider.getTransactionReceipt(txHash);
+  if (!receipt || Number(receipt.status) !== 1) return null;
+  return receipt;
 }
 
 async function getPatientRecordIds(patientId) {
@@ -126,7 +185,25 @@ async function getAuditLog(patientId) {
 }
 
 module.exports = {
-  init, registerPatient, addHealthRecord, grantAccess, revokeAccess,
-  authorizeEmergency, emergencyAccess, breakGlassAccess, setEmergencyToken,
-  getPatientRecordIds, checkAccess, getAuditLog,
+  init,
+  hashEmergencyToken,
+  getAdmin,
+  registerPatient,
+  addHealthRecord,
+  grantAccess,
+  revokeAccess,
+  authorizeEmergency,
+  deauthorizeEmergency,
+  emergencyAccess,
+  breakGlassAccess,
+  patientEmergencySOS,
+  setEmergencyToken,
+  isEmergencyAuthorized,
+  hasActiveEmergencyGrant,
+  getEmergencyGrant,
+  hasEmergencyToken,
+  verifyTransactionReceipt,
+  getPatientRecordIds,
+  checkAccess,
+  getAuditLog,
 };

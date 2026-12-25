@@ -70,6 +70,7 @@ function App() {
   const [activeTab, setActiveTab] = useState("home");
   const [emergencyModal, setEmergencyModal] = useState(false);
   const [sosDispatchedFor, setSosDispatchedFor] = useState(null);
+  const [sosGrant, setSosGrant] = useState(null);
   const [preselectedDoctorId, setPreselectedDoctorId] = useState("");
 
   useEffect(() => {
@@ -123,6 +124,7 @@ function App() {
     setWallet(null);
     setEmergencyModal(false);
     setSosDispatchedFor(null);
+    setSosGrant(null);
     setPreselectedDoctorId("");
     setAuthStep("login");
     setActiveTab("home");
@@ -132,13 +134,29 @@ function App() {
     setEmergencyModal(true);
     setActiveTab("emergency");
     if (user?.patientId) {
+      // Deduplicate Patient SOS if an active, non-expired grant is already open for this patient
+      const existingExpiresMs = sosGrant?.expiresAtMs || (sosGrant?.expiresAt ? new Date(sosGrant.expiresAt).getTime() : 0);
+      if (sosGrant?.patientId === user.patientId && existingExpiresMs > Date.now()) {
+        setSosDispatchedFor(user.patientId);
+        return;
+      }
       try {
-        await api.triggerEmergency({
+        const resp = await api.triggerEmergency({
           patientId: user.patientId,
           reason: "SOS button activated by patient",
           location: "Current location (GPS pending)",
+          ...(wallet?.account ? { walletAddress: wallet.account } : {}),
         });
+        const expiresAtIso = resp?.expiresAt || resp?.grant?.expiresAt || null;
+        const expiresAtMs = resp?.grant?.expiresAtMs || (expiresAtIso ? new Date(expiresAtIso).getTime() : Date.now() + 2 * 60 * 60 * 1000);
         setSosDispatchedFor(user.patientId);
+        setSosGrant({
+          patientId: user.patientId,
+          grantId: resp?.grantId || resp?.grant?.id || null,
+          expiresAt: expiresAtIso,
+          expiresAtMs,
+          emergencyBrief: resp?.emergencyBrief || null,
+        });
       } catch (err) {
         console.error("Emergency trigger error:", err);
       }
@@ -352,6 +370,7 @@ function App() {
             wallet={wallet}
             emergencyTriggered={emergencyModal}
             sosDispatchedFor={sosDispatchedFor}
+            sosGrant={sosGrant}
             onConsumeSos={() => setSosDispatchedFor(null)}
           />
         )}

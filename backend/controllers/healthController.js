@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { getDb, save, generateId } = require("../db/database");
 const { triggerEmergencyAlerts } = require("../services/notificationService");
 const ipfsClient = require("../ipfsClient");
@@ -7,6 +8,8 @@ const { generateEmergencyBrief, computeFallbackPrediction } = require("./aiContr
 const axios = require("axios");
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://localhost:8001";
+const EMERGENCY_WINDOW_MS = 2 * 60 * 60 * 1000; // 2 hours
+const ETH_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 
 const LAB_METRIC_KEYS = new Set([
   "wbc", "hemoglobin", "platelets", "neutrophils",
@@ -15,6 +18,56 @@ const LAB_METRIC_KEYS = new Set([
   "ph", "pco2", "po2", "hco3", "lactate",
   "ecgSummary",
 ]);
+
+function normalizeWallet(addr) {
+  const s = String(addr || "").trim();
+  return ETH_ADDRESS_RE.test(s) ? s.toLowerCase() : "";
+}
+
+function safeHashEqual(a, b) {
+  const left = Buffer.from(String(a || "").toLowerCase(), "utf8");
+  const right = Buffer.from(String(b || "").toLowerCase(), "utf8");
+  if (left.length === 0 || left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
+
+function getCallerWallet(user, explicitWallet) {
+  const fromBody = normalizeWallet(explicitWallet);
+  if (fromBody) return fromBody;
+  const fromToken = normalizeWallet(user?.walletAddress);
+  if (fromToken) return fromToken;
+  if (user?.id) {
+    const db = getDb();
+    const userDoc = (db.users || []).find((u) => u.id === user.id);
+    const fromDb = normalizeWallet(userDoc?.walletAddress);
+    if (fromDb) return fromDb;
+  }
+  return "";
+}
+
+function serializeGrant(grant) {
+  if (!grant) return null;
+  const nowMs = Date.now();
+  const expiresAtMs = Number(grant.expiresAt || 0);
+  return {
+    id: grant.id,
+    patientId: grant.patientId,
+    actorId: grant.actorId,
+    actorRole: grant.actorRole,
+    actorWallet: grant.actorWallet || null,
+    authPath: grant.authPath,
+    reason: grant.reason,
+    createdAt: grant.createdAt,
+    expiresAt: grant.expiresAtIso || new Date(expiresAtMs).toISOString(),
+    expiresAtMs,
+    expiresAtUnix: Math.floor(expiresAtMs / 1000),
+    remainingSeconds: Math.max(0, Math.floor((expiresAtMs - nowMs) / 1000)),
+    active: Boolean(grant.active) && nowMs < expiresAtMs,
+    onChainLogged: Boolean(grant.onChainLogged),
+    txHash: grant.txHash || null,
+    auditId: grant.auditId || null,
+  };
+}
 
 function normalizeRecordData(recordData) {
   if (!recordData || typeof recordData !== "object" || Array.isArray(recordData)) {
@@ -109,6 +162,355 @@ async function hasDoctorAccessToPatient(user, patientId) {
     }
   }
   return false;
+}
+
+function isLocalMirrorResponderAuthorized(db, patientId, walletAddress, user) {
+  if (!walletAddress) return false;
+  const match = (db.emergencyResponders || []).find(
+    (r) => r.active !== false && r.patientId === patientId && String(r.walletAddress || "").toLowerCase() === walletAddress
+  );
+  if (match) return true;
+  if (user?.role === "admin") {
+    const adminWallet = normalizeWallet(process.env.ADMIN_WALLET_ADDRESS);
+    if (!adminWallet || adminWallet === walletAddress) return true;
+  }
+  return false;
+}
+
+/**
+ * Strict blocking Dual-Path authorization for emergency access:
+ * - Patient owner self-SOS: authorized as PATIENT_SOS.
+ * - Non-owner (doctor / responder / admin):
+ *   - Path A (Pre-Authorized Responder / Admin): connected wallet verified via
+ *     HealthRecord.isEmergencyAuthorized / admin() + emergencyAccess on-chain.
+ *   - Path B (Break-Glass Recovery Override): hash-committed recovery token verified
+ *     via HealthRecord.breakGlassAccess on-chain.
+ *   - If both paths fail or wallet is skipped without a valid token -> hard 403 block.
+ */
+async function verifyDualPathEmergencyAuth({ user, patientId, reason, walletAddress, recoveryToken, hashedToken, onChainTxHash, walletSkipped }) {
+  const db = getDb();
+  const requireOnChain = String(process.env.REQUIRE_ONCHAIN_AUDIT || "").toLowerCase() === "true";
+
+  // Try connecting to blockchain once so we know if on-chain enforcement is live
+  let chainAvailable = false;
+  try {
+    await blockchainClient.init();
+    chainAvailable = true;
+  } catch {
+    chainAvailable = false;
+  }
+
+  // Owner self-SOS
+  if (user.role === "patient" && user.patientId === patientId) {
+    let txHash = onChainTxHash || null;
+    let onChainLogged = false;
+    let onChainExpiresAtMs = null;
+
+    if (chainAvailable) {
+      try {
+        if (txHash) {
+          const verified = await blockchainClient.verifyTransactionReceipt(txHash);
+          if (verified) onChainLogged = true;
+        }
+        if (!onChainLogged) {
+          const receipt = await blockchainClient.patientEmergencySOS(patientId, reason);
+          txHash = receipt?.hash || receipt?.transactionHash || txHash;
+          onChainLogged = Boolean(txHash);
+        }
+        const ownerWallet = getCallerWallet(user, walletAddress);
+        if (ownerWallet) {
+          const onChainGrant = await blockchainClient.getEmergencyGrant(patientId, ownerWallet).catch(() => null);
+          if (onChainGrant?.active && onChainGrant.expiresAt > 0) {
+            onChainExpiresAtMs = onChainGrant.expiresAt * 1000;
+          }
+        }
+      } catch (err) {
+        if (requireOnChain) {
+          return {
+            authorized: false,
+            status: 503,
+            code: "ONCHAIN_AUDIT_FAILED",
+            message: `Immutable on-chain SOS audit failed: ${err.message}`,
+          };
+        }
+      }
+    } else if (requireOnChain) {
+      return {
+        authorized: false,
+        status: 503,
+        code: "ONCHAIN_AUDIT_REQUIRED",
+        message: "Blockchain audit node unavailable; immutable emergency logging is required.",
+      };
+    }
+
+    return {
+      authorized: true,
+      authPath: "PATIENT_SOS",
+      actorWallet: getCallerWallet(user, walletAddress) || null,
+      txHash,
+      onChainLogged,
+      onChainExpiresAtMs,
+    };
+  }
+
+  // Non-owner (doctor / responder / admin) MUST pass Path A or Path B — no silent fallthrough!
+  const normalizedWallet = walletSkipped ? "" : getCallerWallet(user, walletAddress);
+  const rawOrHashedToken = String(hashedToken || recoveryToken || "").trim();
+
+  if (!normalizedWallet && !rawOrHashedToken) {
+    return {
+      authorized: false,
+      status: 403,
+      code: "WALLET_OR_TOKEN_REQUIRED",
+      message:
+        "Access denied: Dual-path authorization required. Connect a pre-authorized wallet (Path A) or provide a valid break-glass recovery token (Path B).",
+    };
+  }
+
+  // --- Path A: Pre-Authorized Responder / Admin ---
+  if (normalizedWallet) {
+    let pathAAuthorized = false;
+    if (chainAvailable) {
+      try {
+        const [isAuth, contractAdmin] = await Promise.all([
+          blockchainClient.isEmergencyAuthorized(patientId, normalizedWallet),
+          blockchainClient.getAdmin().catch(() => ""),
+        ]);
+        pathAAuthorized = Boolean(isAuth) || (Boolean(contractAdmin) && contractAdmin.toLowerCase() === normalizedWallet);
+      } catch {
+        pathAAuthorized = false;
+      }
+    } else if (!requireOnChain) {
+      pathAAuthorized = isLocalMirrorResponderAuthorized(db, patientId, normalizedWallet, user);
+    }
+
+    if (pathAAuthorized) {
+      let txHash = onChainTxHash || null;
+      let onChainLogged = false;
+      let onChainExpiresAtMs = null;
+
+      if (chainAvailable) {
+        try {
+          if (txHash) {
+            const verified = await blockchainClient.verifyTransactionReceipt(txHash);
+            if (verified) onChainLogged = true;
+          }
+          if (!onChainLogged) {
+            const receipt = await blockchainClient.emergencyAccess(patientId, reason);
+            txHash = receipt?.hash || receipt?.transactionHash || txHash;
+            onChainLogged = Boolean(txHash);
+          }
+          const onChainGrant = await blockchainClient.getEmergencyGrant(patientId, normalizedWallet).catch(() => null);
+          if (onChainGrant?.active && onChainGrant.expiresAt > 0) {
+            onChainExpiresAtMs = onChainGrant.expiresAt * 1000;
+          }
+        } catch (err) {
+          return {
+            authorized: false,
+            status: 403,
+            code: "ONCHAIN_PATH_A_FAILED",
+            message: `On-chain emergency authorization failed: ${err.message}`,
+          };
+        }
+      } else if (requireOnChain) {
+        return {
+          authorized: false,
+          status: 503,
+          code: "ONCHAIN_AUDIT_REQUIRED",
+          message: "Blockchain audit node unavailable; immutable emergency logging is required.",
+        };
+      }
+
+      return {
+        authorized: true,
+        authPath: "PRE_AUTHORIZED",
+        actorWallet: normalizedWallet,
+        txHash,
+        onChainLogged,
+        onChainExpiresAtMs,
+      };
+    }
+  }
+
+  // --- Path B: Break-Glass Recovery Override (hash-committed recovery token) ---
+  if (!rawOrHashedToken) {
+    return {
+      authorized: false,
+      status: 403,
+      code: "DUAL_PATH_AUTH_FAILED",
+      message:
+        "Access denied: Wallet is not pre-authorized for this patient (Path A failed) and no break-glass recovery token was supplied (Path B).",
+    };
+  }
+
+  const tokenHash = blockchainClient.hashEmergencyToken(rawOrHashedToken);
+  let txHash = onChainTxHash || null;
+  let onChainLogged = false;
+  let onChainExpiresAtMs = null;
+
+  if (chainAvailable) {
+    try {
+      let verifiedOnChain = false;
+      if (txHash && normalizedWallet) {
+        const receipt = await blockchainClient.verifyTransactionReceipt(txHash);
+        const activeGrant = await blockchainClient.hasActiveEmergencyGrant(patientId, normalizedWallet).catch(() => false);
+        if (receipt && activeGrant) {
+          verifiedOnChain = true;
+          onChainLogged = true;
+        }
+      }
+      if (!verifiedOnChain) {
+        const receipt = await blockchainClient.breakGlassAccess(patientId, tokenHash, reason);
+        txHash = receipt?.hash || receipt?.transactionHash || txHash;
+        onChainLogged = Boolean(txHash);
+      }
+      if (normalizedWallet) {
+        const onChainGrant = await blockchainClient.getEmergencyGrant(patientId, normalizedWallet).catch(() => null);
+        if (onChainGrant?.active && onChainGrant.expiresAt > 0) {
+          onChainExpiresAtMs = onChainGrant.expiresAt * 1000;
+        }
+      }
+    } catch (err) {
+      return {
+        authorized: false,
+        status: 403,
+        code: "INVALID_RECOVERY_TOKEN",
+        message: `Access denied: Break-glass recovery token verification failed on-chain (${err.reason || err.message}).`,
+      };
+    }
+  } else {
+    if (requireOnChain) {
+      return {
+        authorized: false,
+        status: 503,
+        code: "ONCHAIN_AUDIT_REQUIRED",
+        message: "Blockchain audit node unavailable; immutable break-glass verification is required.",
+      };
+    }
+    const storedHash = (db.emergencyTokens || {})[patientId];
+    if (!storedHash || !safeHashEqual(storedHash, tokenHash)) {
+      return {
+        authorized: false,
+        status: 403,
+        code: "INVALID_RECOVERY_TOKEN",
+        message: "Access denied: Invalid or unconfigured break-glass recovery token.",
+      };
+    }
+  }
+
+  return {
+    authorized: true,
+    authPath: "BREAK_GLASS",
+    actorWallet: normalizedWallet || null,
+    txHash,
+    onChainLogged,
+    onChainExpiresAtMs,
+  };
+}
+
+function findMatchingGrants(db, { patientId, user, callerWallet, grantId }) {
+  const sessions = (db.emergencySessions || []).filter((g) => g.patientId === patientId);
+  const byNewest = [...sessions].sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+
+  const matchesCaller = (g) => {
+    if (g.actorId && user?.id && g.actorId === user.id) return true;
+    if (callerWallet && g.actorWallet && g.actorWallet.toLowerCase() === callerWallet) return true;
+    // A pre-authorized responder (or responder presenting the active SOS grantId) may read a patient-initiated SOS
+    if (user?.role === "responder" && g.authPath === "PATIENT_SOS") {
+      if (grantId && g.id === grantId) return true;
+      if (callerWallet && isLocalMirrorResponderAuthorized(db, patientId, callerWallet, user)) return true;
+    }
+    return false;
+  };
+
+  return byNewest.filter((g) => {
+    if (grantId && g.id !== grantId) return false;
+    return matchesCaller(g);
+  });
+}
+
+async function resolveActiveEmergencyGrant(user, patientId, { grantId, explicitWallet } = {}) {
+  const db = getDb();
+  const nowMs = Date.now();
+  const callerWallet = getCallerWallet(user, explicitWallet);
+  const matching = findMatchingGrants(db, { patientId, user, callerWallet, grantId });
+
+  const activeLocal = matching.find((g) => g.active !== false && nowMs < Number(g.expiresAt || 0));
+  if (activeLocal) {
+    return { ok: true, grant: activeLocal };
+  }
+
+  const expiredLocal = matching.find((g) => nowMs >= Number(g.expiresAt || 0));
+
+  // If no active local grant, check on-chain emergencyGrants in case grant was registered directly via wallet
+  if (callerWallet && !grantId) {
+    try {
+      await blockchainClient.init();
+      const onChainGrant = await blockchainClient.getEmergencyGrant(patientId, callerWallet);
+      if (onChainGrant?.active && onChainGrant.expiresAt * 1000 > nowMs) {
+        const syncedGrant = {
+          id: generateId("emg"),
+          patientId,
+          actorId: user.id,
+          actorRole: user.role,
+          actorWallet: callerWallet,
+          authPath: onChainGrant.authPath || "PRE_AUTHORIZED",
+          reason: onChainGrant.reason || "On-chain emergency grant",
+          location: "On-chain verified",
+          createdAt: new Date(onChainGrant.grantedAt * 1000).toISOString(),
+          expiresAt: onChainGrant.expiresAt * 1000,
+          expiresAtIso: new Date(onChainGrant.expiresAt * 1000).toISOString(),
+          active: true,
+          onChainLogged: true,
+          txHash: null,
+          auditId: null,
+        };
+        db.emergencySessions = db.emergencySessions || [];
+        db.emergencySessions.push(syncedGrant);
+        db.auditLog = db.auditLog || [];
+        const auditEntry = {
+          id: generateId("audit"),
+          patientId,
+          action: syncedGrant.authPath === "BREAK_GLASS" ? "BREAK_GLASS" : "EMERGENCY_ACCESS",
+          authPath: syncedGrant.authPath,
+          reason: syncedGrant.reason,
+          timestamp: syncedGrant.createdAt,
+          expiresAt: syncedGrant.expiresAtIso,
+          triggeredBy: user.id,
+          actorRole: user.role,
+          actorWallet: callerWallet,
+          grantId: syncedGrant.id,
+          onChainLogged: true,
+        };
+        syncedGrant.auditId = auditEntry.id;
+        db.auditLog.push(auditEntry);
+        save();
+        return { ok: true, grant: syncedGrant };
+      }
+    } catch {
+      // Blockchain offline; continue to deny below
+    }
+  }
+
+  if (expiredLocal) {
+    return {
+      ok: false,
+      status: 403,
+      code: "EMERGENCY_GRANT_EXPIRED",
+      message: "Emergency access grant has expired (2-hour window exceeded). Re-authorization required.",
+      expiresAt: expiredLocal.expiresAtIso || new Date(expiredLocal.expiresAt).toISOString(),
+    };
+  }
+
+  return {
+    ok: false,
+    status: 403,
+    code: "EMERGENCY_GRANT_REQUIRED",
+    message:
+      "Active emergency access grant required. Trigger and audit break-glass authorization before viewing the emergency summary.",
+  };
 }
 
 exports.getAllRecords = async (req, res) => {
@@ -316,53 +718,104 @@ function decryptPatientRecordsChronologically(entries = []) {
     .filter(Boolean);
 }
 
+async function fetchAndDecryptRecordFromIpfs(recordEntry) {
+  if (!recordEntry) return { decrypted: null, source: "none" };
+  const cid = String(recordEntry.ipfsHash || "").trim();
+
+  if (cid && !cid.startsWith("local-")) {
+    try {
+      const ipfsDoc = await ipfsClient.fetchJSON(cid, { timeout: 3000 });
+      const encryptedPayload = ipfsDoc?.payload || (typeof ipfsDoc === "string" ? ipfsDoc : null);
+      if (encryptedPayload) {
+        return { decrypted: decrypt(encryptedPayload), source: "ipfs" };
+      }
+    } catch {
+      // Fall back to local AES-256 encrypted mirror below if IPFS gateway is unreachable
+    }
+  }
+
+  if (recordEntry.encryptedPayload) {
+    return { decrypted: decrypt(recordEntry.encryptedPayload), source: "encrypted-mirror" };
+  }
+  return { decrypted: null, source: "unavailable" };
+}
+
 exports.getEmergencySummary = async (req, res) => {
   try {
     const { patientId } = req.params;
     const user = req.user;
-    const canView =
+    if (!user) {
+      return res.status(401).json({ success: false, message: "Authentication required" });
+    }
+
+    const canRoleView =
       isOwnerOrAdmin(user, patientId) ||
-      user?.role === "responder" ||
-      user?.role === "doctor";
-    if (!canView) {
+      user.role === "responder" ||
+      user.role === "doctor";
+    if (!canRoleView) {
       return res.status(403).json({ success: false, message: "Insufficient permissions to view emergency summary" });
     }
+
+    // Strictly enforce active, non-expired 2-hour emergency grant for this caller + patientId
+    const grantCheck = await resolveActiveEmergencyGrant(user, patientId, {
+      grantId: req.query?.grantId ? String(req.query.grantId).trim() : undefined,
+      explicitWallet: req.headers["x-wallet-address"] || req.query?.walletAddress,
+    });
+    if (!grantCheck.ok) {
+      return res.status(grantCheck.status).json({
+        success: false,
+        code: grantCheck.code,
+        message: grantCheck.message,
+        ...(grantCheck.expiresAt ? { expiresAt: grantCheck.expiresAt } : {}),
+      });
+    }
+
+    const activeGrant = grantCheck.grant;
+    const publicGrant = serializeGrant(activeGrant);
+
     const db = getDb();
-    const entries = db.healthRecords.filter((r) => r.patientId === patientId);
+    const entries = (db.healthRecords || []).filter((r) => r.patientId === patientId);
+    const activeMedications = (db.medications || []).filter(
+      (m) => m.patientId === patientId && m.active !== false
+    );
+    const emergencyContacts = (db.emergencyContacts || []).filter((c) => c.patientId === patientId);
+    const emergencyReason = req.query?.reason || activeGrant.reason || "";
+
+    // 404 when no stored medical records exist, while still returning any generated clinical brief
     if (entries.length === 0) {
-      return res.status(404).json({ success: false, message: "No records found" });
+      const emergencyBrief = await generateEmergencyBrief({
+        records: [],
+        medications: activeMedications,
+        reason: emergencyReason,
+        patientId,
+      });
+      return res.status(404).json({
+        success: false,
+        message: "No stored medical records found for this patient",
+        emergencyBrief,
+        activeMedications,
+        emergencyContacts,
+        grant: publicGrant,
+      });
     }
 
     const latest = entries[entries.length - 1];
     let decrypted = null;
-    let aiSummary = null;
+    let decryptionSource = "none";
 
     try {
-      if (String(latest.ipfsHash || "").startsWith("local-") && latest.encryptedPayload) {
-        decrypted = decrypt(latest.encryptedPayload);
-      } else {
-        const gatewayUrl = `https://ipfs.io/ipfs/${latest.ipfsHash}`;
-        const resp = await axios.get(gatewayUrl, { timeout: 3000 });
-        const { payload } = resp.data || {};
-        decrypted = payload ? decrypt(payload) : (latest.encryptedPayload ? decrypt(latest.encryptedPayload) : null);
-      }
+      const result = await fetchAndDecryptRecordFromIpfs(latest);
+      decrypted = result.decrypted;
+      decryptionSource = result.source;
     } catch {
-      decrypted = latest.encryptedPayload
-        ? decrypt(latest.encryptedPayload)
-        : { note: "Could not fetch from IPFS gateway" };
+      decrypted = { note: "Could not decrypt medical record payload" };
+      decryptionSource = "error";
     }
 
     const decryptedRecords = decryptPatientRecordsChronologically(entries);
     if (decryptedRecords.length === 0 && decrypted && typeof decrypted === "object") {
       decryptedRecords.push({ ...decrypted, timestamp: latest.uploadedAt });
     }
-    const activeMedications = (db.medications || []).filter(
-      (m) => m.patientId === patientId && m.active !== false
-    );
-    const recentEmergencyLog = [...(db.auditLog || [])]
-      .reverse()
-      .find((l) => l.patientId === patientId && l.action === "EMERGENCY_TRIGGERED");
-    const emergencyReason = req.query?.reason || recentEmergencyLog?.reason || "";
 
     const [predictResult, emergencyBrief] = await Promise.all([
       axios
@@ -376,12 +829,13 @@ exports.getEmergencySummary = async (req, res) => {
         patientId,
       }),
     ]);
-    aiSummary = predictResult;
+    const aiSummary = predictResult;
 
     const summary = {
       patientId,
       ipfsCid: latest.ipfsHash,
       contentHash: latest.contentHash,
+      decryptionSource,
       decryptedSample: decrypted,
       aiAssessment: aiSummary,
       emergencyBrief,
@@ -390,10 +844,11 @@ exports.getEmergencySummary = async (req, res) => {
         emergencyBrief?.acuityLevel === "CRITICAL" || aiSummary?.prediction === "EMERGENCY"
           ? `CRITICAL: ${emergencyBrief?.acuityLevel || aiSummary?.risk_level} risk detected (NEWS2 ${emergencyBrief?.news2Score ?? 0}). Immediate attention required.`
           : `Patient ${patientId} — vitals reviewed. Status: ${aiSummary?.prediction || "STABLE"}.`,
-      emergencyContacts: db.emergencyContacts.filter((c) => c.patientId === patientId),
+      emergencyContacts,
+      grant: publicGrant,
     };
 
-    return res.json({ success: true, summary, emergencyBrief });
+    return res.json({ success: true, summary, emergencyBrief, grant: publicGrant });
   } catch (err) {
     console.error("getEmergencySummary error:", err);
     return res.status(500).json({ success: false, message: err.message });
@@ -401,44 +856,278 @@ exports.getEmergencySummary = async (req, res) => {
 };
 
 exports.triggerEmergency = async (req, res) => {
-  const { patientId, reason, location } = req.body;
-  if (!patientId || !reason) {
-    return res.status(400).json({ success: false, message: "patientId and reason required" });
-  }
-  const canTrigger =
-    isOwnerOrAdmin(req.user, patientId) ||
-    req.user?.role === "responder" ||
-    req.user?.role === "doctor";
-  if (!canTrigger) {
-    return res.status(403).json({ success: false, message: "Cannot trigger emergency for another patient" });
-  }
-  const result = await triggerEmergencyAlerts(patientId, reason, location);
-  const db = getDb();
-  db.auditLog = db.auditLog || [];
-  db.auditLog.push({
-    id: generateId("audit"),
-    patientId,
-    action: "EMERGENCY_TRIGGERED",
-    reason,
-    location,
-    timestamp: new Date().toISOString(),
-    triggeredBy: req.user?.id || "anonymous",
-  });
-  save();
+  try {
+    const {
+      patientId,
+      reason,
+      location,
+      walletAddress,
+      recoveryToken,
+      hashedToken,
+      onChainTxHash,
+      grantId,
+      walletSkipped,
+    } = req.body;
 
-  const patientEntries = (db.healthRecords || []).filter((r) => r.patientId === patientId);
-  const decryptedRecords = decryptPatientRecordsChronologically(patientEntries);
-  const activeMedications = (db.medications || []).filter(
-    (m) => m.patientId === patientId && m.active !== false
-  );
-  const emergencyBrief = await generateEmergencyBrief({
-    records: decryptedRecords,
-    medications: activeMedications,
-    reason,
-    patientId,
-  });
+    if (!patientId || !reason) {
+      return res.status(400).json({ success: false, message: "patientId and reason required" });
+    }
+    const user = req.user;
+    if (!user) {
+      return res.status(401).json({ success: false, message: "Authentication required" });
+    }
 
-  return res.json({ success: true, ...result, emergencyBrief });
+    const canRoleTrigger =
+      isOwnerOrAdmin(user, patientId) ||
+      user.role === "responder" ||
+      user.role === "doctor";
+    if (!canRoleTrigger) {
+      return res.status(403).json({ success: false, message: "Cannot trigger emergency for another patient" });
+    }
+
+    const db = getDb();
+    db.emergencySessions = db.emergencySessions || [];
+    db.emergencyRequests = db.emergencyRequests || [];
+    db.auditLog = db.auditLog || [];
+
+    // Helper to build brief for response
+    const buildBrief = async (briefReason) => {
+      const patientEntries = (db.healthRecords || []).filter((r) => r.patientId === patientId);
+      const decryptedRecords = decryptPatientRecordsChronologically(patientEntries);
+      const activeMedications = (db.medications || []).filter(
+        (m) => m.patientId === patientId && m.active !== false
+      );
+      return generateEmergencyBrief({
+        records: decryptedRecords,
+        medications: activeMedications,
+        reason: briefReason,
+        patientId,
+      });
+    };
+
+    // Idempotent deduplication: reuse active, non-expired emergency grant for the same caller + patientId
+    // without dispatching duplicate notifications or writing duplicate audit entries.
+    const callerWallet = walletSkipped ? "" : getCallerWallet(user, walletAddress);
+    const nowMs = Date.now();
+    const existingActive = db.emergencySessions.find((g) => {
+      if (!g.active || g.patientId !== patientId || nowMs >= Number(g.expiresAt || 0)) return false;
+      if (grantId && g.id === grantId) return true;
+      if (g.actorId === user.id) return true;
+      if (callerWallet && g.actorWallet && g.actorWallet === callerWallet) return true;
+      return false;
+    });
+
+    if (existingActive) {
+      const emergencyBrief = await buildBrief(existingActive.reason || reason);
+      const publicGrant = serializeGrant(existingActive);
+      return res.json({
+        success: true,
+        deduplicated: true,
+        reusedExistingAlert: true,
+        grantId: existingActive.id,
+        grant: publicGrant,
+        expiresAt: publicGrant.expiresAt,
+        txHash: existingActive.txHash || null,
+        onChainLogged: Boolean(existingActive.onChainLogged),
+        alertsSent: 0,
+        contacts: existingActive.alertResult?.contacts || [],
+        ambulanceNotified: Boolean(existingActive.alertResult?.ambulanceNotified),
+        emergencyBrief,
+      });
+    }
+
+    // Strict blocking Dual-Path verification (Path A pre-authorized wallet OR Path B recovery token)
+    const authResult = await verifyDualPathEmergencyAuth({
+      user,
+      patientId,
+      reason,
+      walletAddress,
+      recoveryToken,
+      hashedToken,
+      onChainTxHash,
+      walletSkipped: Boolean(walletSkipped),
+    });
+
+    if (!authResult.authorized) {
+      return res.status(authResult.status || 403).json({
+        success: false,
+        code: authResult.code || "ACCESS_DENIED",
+        message: authResult.message || "Emergency authorization denied",
+      });
+    }
+
+    // Dispatch alerts once for this new emergency grant window
+    const alertResult = await triggerEmergencyAlerts(patientId, reason, location);
+
+    const createdAtIso = new Date(nowMs).toISOString();
+    const expiresAtMs = authResult.onChainExpiresAtMs || (nowMs + EMERGENCY_WINDOW_MS);
+    const expiresAtIso = new Date(expiresAtMs).toISOString();
+    const newGrantId = generateId("emg");
+    const auditId = generateId("audit");
+
+    const auditAction =
+      authResult.authPath === "BREAK_GLASS"
+        ? "BREAK_GLASS"
+        : authResult.authPath === "PATIENT_SOS"
+          ? "PATIENT_SOS"
+          : "EMERGENCY_ACCESS";
+
+    const auditEntry = {
+      id: auditId,
+      patientId,
+      action: auditAction,
+      authPath: authResult.authPath,
+      reason,
+      location: location || "",
+      timestamp: createdAtIso,
+      expiresAt: expiresAtIso,
+      triggeredBy: user.id,
+      actorRole: user.role,
+      actorWallet: authResult.actorWallet,
+      grantId: newGrantId,
+      onChainLogged: Boolean(authResult.onChainLogged),
+      txHash: authResult.txHash || null,
+    };
+
+    const sessionRecord = {
+      id: newGrantId,
+      patientId,
+      actorId: user.id,
+      actorRole: user.role,
+      actorWallet: authResult.actorWallet,
+      authPath: authResult.authPath,
+      reason,
+      location: location || "",
+      createdAt: createdAtIso,
+      expiresAt: expiresAtMs,
+      expiresAtIso,
+      active: true,
+      auditLogged: true,
+      auditId,
+      onChainLogged: Boolean(authResult.onChainLogged),
+      txHash: authResult.txHash || null,
+      alertDispatched: true,
+      alertResult,
+    };
+
+    db.emergencySessions.push(sessionRecord);
+    db.emergencyRequests.push({
+      id: newGrantId,
+      patientId,
+      actorId: user.id,
+      authPath: authResult.authPath,
+      status: "GRANTED",
+      createdAt: createdAtIso,
+      expiresAt: expiresAtIso,
+      txHash: authResult.txHash || null,
+    });
+    db.auditLog.push(auditEntry);
+    save();
+
+    const emergencyBrief = await buildBrief(reason);
+    const publicGrant = serializeGrant(sessionRecord);
+
+    return res.json({
+      success: true,
+      deduplicated: false,
+      reusedExistingAlert: false,
+      grantId: newGrantId,
+      grant: publicGrant,
+      expiresAt: expiresAtIso,
+      authPath: authResult.authPath,
+      txHash: authResult.txHash || null,
+      onChainLogged: Boolean(authResult.onChainLogged),
+      ...alertResult,
+      emergencyBrief,
+    });
+  } catch (err) {
+    console.error("triggerEmergency error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+exports.authorizeEmergencyResponder = async (req, res) => {
+  try {
+    const { patientId, responderAddress } = req.body;
+    const normalized = normalizeWallet(responderAddress);
+    if (!patientId || !normalized) {
+      return res.status(400).json({ success: false, message: "Valid patientId and responderAddress required" });
+    }
+    if (!isOwnerOrAdmin(req.user, patientId)) {
+      return res.status(403).json({ success: false, message: "Only the patient owner or admin can authorize emergency responders" });
+    }
+
+    let txHash = null;
+    try {
+      await blockchainClient.init();
+      const receipt = await blockchainClient.authorizeEmergency(patientId, normalized);
+      txHash = receipt?.hash || receipt?.transactionHash || null;
+    } catch (err) {
+      if (String(process.env.REQUIRE_ONCHAIN_AUDIT || "").toLowerCase() === "true") {
+        return res.status(503).json({ success: false, message: `On-chain authorization failed: ${err.message}` });
+      }
+    }
+
+    const db = getDb();
+    db.emergencyResponders = db.emergencyResponders || [];
+    const existing = db.emergencyResponders.find(
+      (r) => r.patientId === patientId && String(r.walletAddress || "").toLowerCase() === normalized
+    );
+    if (existing) {
+      existing.active = true;
+      existing.updatedAt = new Date().toISOString();
+      existing.txHash = txHash || existing.txHash;
+    } else {
+      db.emergencyResponders.push({
+        id: generateId("resp"),
+        patientId,
+        walletAddress: normalized,
+        active: true,
+        authorizedBy: req.user.id,
+        authorizedAt: new Date().toISOString(),
+        txHash,
+      });
+    }
+    save();
+
+    return res.status(201).json({ success: true, patientId, responderAddress: normalized, txHash });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+exports.setEmergencyRecoveryToken = async (req, res) => {
+  try {
+    const { patientId, recoveryToken, hashedToken } = req.body;
+    const rawOrHash = String(hashedToken || recoveryToken || "").trim();
+    if (!patientId || !rawOrHash) {
+      return res.status(400).json({ success: false, message: "patientId and recoveryToken (or hashedToken) required" });
+    }
+    if (!isOwnerOrAdmin(req.user, patientId)) {
+      return res.status(403).json({ success: false, message: "Only the patient owner or admin can configure a break-glass recovery token" });
+    }
+
+    const tokenHash = blockchainClient.hashEmergencyToken(rawOrHash);
+    let txHash = null;
+    try {
+      await blockchainClient.init();
+      const receipt = await blockchainClient.setEmergencyToken(patientId, tokenHash);
+      txHash = receipt?.hash || receipt?.transactionHash || null;
+    } catch (err) {
+      if (String(process.env.REQUIRE_ONCHAIN_AUDIT || "").toLowerCase() === "true") {
+        return res.status(503).json({ success: false, message: `On-chain token commitment failed: ${err.message}` });
+      }
+    }
+
+    const db = getDb();
+    db.emergencyTokens = db.emergencyTokens || {};
+    db.emergencyTokens[patientId] = tokenHash;
+    save();
+
+    return res.status(201).json({ success: true, patientId, tokenHash, txHash });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
 };
 
 exports.addEmergencyContact = (req, res) => {
@@ -508,11 +1197,15 @@ exports.getAuditLog = async (req, res) => {
     .map((l) => ({
       id: l.id,
       patientId: l.patientId,
-      actor: l.triggeredBy || "system",
+      actor: l.actorWallet || l.triggeredBy || "system",
       action: l.action || "AUDIT_EVENT",
+      authPath: l.authPath || null,
       detail: l.reason ? `${l.reason}${l.location ? ` (${l.location})` : ""}` : (l.detail || ""),
       timestamp: l.timestamp,
-      source: "local",
+      expiresAt: l.expiresAt || null,
+      txHash: l.txHash || null,
+      onChainLogged: Boolean(l.onChainLogged),
+      source: l.onChainLogged ? "synced-mirror" : "local",
     }));
 
   let chainLogs = [];
@@ -523,11 +1216,12 @@ exports.getAuditLog = async (req, res) => {
     chainLogs = rawChainLogs.map((l) => ({
       ...l,
       timestamp: typeof l.timestamp === "number" ? new Date(l.timestamp * 1000).toISOString() : l.timestamp,
+      onChainLogged: true,
       source: "blockchain",
     }));
     chainAvailable = true;
   } catch {
-    // Blockchain offline; fall back to local audit log
+    // Blockchain offline; fall back to synced local mirror
   }
 
   const combined = [...chainLogs, ...localLogs].sort(
@@ -536,6 +1230,6 @@ exports.getAuditLog = async (req, res) => {
   return res.json({
     success: true,
     data: combined,
-    source: chainAvailable ? "hybrid" : "local",
+    source: chainAvailable ? "hybrid" : "local-mirror",
   });
 };

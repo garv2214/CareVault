@@ -141,4 +141,41 @@ function getMode() {
   return mode;
 }
 
-module.exports = { init, uploadJSON, getMode };
+/**
+ * Explicitly retrieve JSON content by IPFS CID via configured gateway(s).
+ * Returns null for local fallback CIDs ("local-...") so callers can fall back cleanly.
+ * @param {string} cid
+ * @param {{ timeout?: number }} [options]
+ */
+async function fetchJSON(cid, options = {}) {
+  const cleanCid = String(cid || "").trim();
+  if (!cleanCid || cleanCid.startsWith("local-")) {
+    return null;
+  }
+  const timeout = options.timeout || 3000;
+  const customGateway = process.env.IPFS_GATEWAY_URL || "";
+  const gateways = [];
+  if (customGateway) {
+    gateways.push(`${customGateway.replace(/\/$/, "")}/${cleanCid}`);
+  }
+  if (process.env.PINATA_JWT) {
+    gateways.push(`https://gateway.pinata.cloud/ipfs/${cleanCid}`);
+  }
+  gateways.push(`https://ipfs.io/ipfs/${cleanCid}`);
+
+  let lastError = null;
+  for (const url of gateways) {
+    try {
+      const resp = await axios.get(url, { timeout });
+      if (resp && resp.data) return resp.data;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (lastError) {
+    throw lastError;
+  }
+  return null;
+}
+
+module.exports = { init, uploadJSON, fetchJSON, getMode };

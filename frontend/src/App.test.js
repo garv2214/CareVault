@@ -397,7 +397,13 @@ test("EmergencyAccess renders AI Emergency Clinical Brief with acuity, NEWS2, de
   expect(screen.getByText(/AI Clinical Decision Support — Verify against bedside assessment/i)).toBeInTheDocument();
 });
 
-test("DoctorDashboard loads and renders the AI Emergency Clinical Brief for a patient", async () => {
+test("DoctorDashboard blocks unlogged direct Emergency Brief GET, enforces Dual-Path authorization, and refreshes inside active session without re-triggering", async () => {
+  api.triggerEmergency.mockResolvedValue({
+    success: true,
+    grantId: "emg-doc-1",
+    expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+    grant: { id: "emg-doc-1", expiresAtMs: Date.now() + 2 * 60 * 60 * 1000 },
+  });
   api.getEmergencySummary.mockResolvedValue({
     success: true,
     summary: {
@@ -420,15 +426,114 @@ test("DoctorDashboard loads and renders the AI Emergency Clinical Brief for a pa
     },
   });
 
-  render(<DoctorDashboard user={{ role: "doctor", doctorId: "doc-001" }} wallet={null} />);
+  const mockContract = {
+    isEmergencyAuthorized: jest.fn().mockResolvedValue(true),
+    admin: jest.fn().mockResolvedValue("0x0000000000000000000000000000000000000001"),
+    emergencyAccess: jest.fn().mockResolvedValue({ hash: "0xtxdoc1", wait: jest.fn().mockResolvedValue({ hash: "0xtxdoc1" }) }),
+  };
+
+  render(
+    <DoctorDashboard
+      user={{ role: "doctor", doctorId: "doc-001" }}
+      wallet={{ account: "0x6666666666666666666666666666666666666666", contract: mockContract }}
+    />
+  );
   fireEvent.change(screen.getByPlaceholderText(/Enter patient ID/i), { target: { value: "pat-er-9" } });
-  fireEvent.click(screen.getByRole("button", { name: /Emergency Brief/i }));
+
+  // First click with no active grant must NOT call GET directly — opens audited auth prompt
+  fireEvent.click(screen.getByRole("button", { name: /^Emergency Brief$/i }));
+  expect(api.getEmergencySummary).not.toHaveBeenCalled();
+  expect(screen.getByLabelText(/Emergency Clinical Reason/i)).toBeInTheDocument();
+
+  // Provide clinical reason and authorize via Path A on-chain wallet
+  fireEvent.change(screen.getByLabelText(/Emergency Clinical Reason/i), { target: { value: "Hypertensive crisis in ER" } });
+  fireEvent.click(screen.getByRole("button", { name: /Authorize & Load Emergency Brief/i }));
 
   expect(await screen.findByText(/AI Emergency Clinical Brief/i)).toBeInTheDocument();
+  expect(mockContract.emergencyAccess).toHaveBeenCalledWith("pat-er-9", "Hypertensive crisis in ER");
+  expect(api.triggerEmergency).toHaveBeenCalledTimes(1);
+  expect(api.getEmergencySummary).toHaveBeenCalledWith(
+    "pat-er-9",
+    expect.objectContaining({ grantId: "emg-doc-1" })
+  );
   expect(screen.getByText("NEWS2: 6")).toBeInTheDocument();
   expect(screen.getByText("192/118")).toBeInTheDocument();
   expect(screen.getByText(/Elevated Creatinine: 2.6 mg\/dL/i)).toBeInTheDocument();
-  expect(screen.getByText(/AI Clinical Decision Support — Verify against bedside assessment/i)).toBeInTheDocument();
+
+  // Refresh inside active 2-hour session calls GET without calling triggerEmergency again
+  fireEvent.click(screen.getByRole("button", { name: /Refresh Emergency Brief/i }));
+  await waitFor(() => {
+    expect(api.getEmergencySummary).toHaveBeenCalledTimes(2);
+  });
+  expect(api.triggerEmergency).toHaveBeenCalledTimes(1);
+});
+
+test("EmergencyAccess halts immediately on skipped or rejected wallet without silent fallthrough", async () => {
+  // Case 1: Wallet skipped and no recovery token -> blocks before any backend call
+  const { unmount } = render(
+    <EmergencyAccess
+      user={{ role: "responder", id: "resp-1" }}
+      wallet={null}
+      emergencyTriggered={false}
+    />
+  );
+
+  fireEvent.change(screen.getByLabelText(/Patient ID/i), { target: { value: "pat-99" } });
+  fireEvent.change(screen.getByLabelText(/Emergency Reason/i), { target: { value: "Cardiac arrest" } });
+  fireEvent.click(screen.getByRole("button", { name: /Confirm & Authorize Access/i }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Access denied \(403\)/i);
+  expect(api.triggerEmergency).not.toHaveBeenCalled();
+  expect(api.getEmergencySummary).not.toHaveBeenCalled();
+  unmount();
+
+  // Case 2: Connected wallet rejects MetaMask transaction -> halts immediately
+  const rejectingContract = {
+    isEmergencyAuthorized: jest.fn().mockResolvedValue(true),
+    admin: jest.fn().mockResolvedValue("0x0000000000000000000000000000000000000001"),
+    emergencyAccess: jest.fn().mockRejectedValue(new Error("User rejected transaction")),
+  };
+  render(
+    <EmergencyAccess
+      user={{ role: "responder", id: "resp-1" }}
+      wallet={{ account: "0x5555555555555555555555555555555555555555", contract: rejectingContract }}
+      emergencyTriggered={false}
+    />
+  );
+
+  fireEvent.change(screen.getByLabelText(/Patient ID/i), { target: { value: "pat-99" } });
+  fireEvent.change(screen.getByLabelText(/Emergency Reason/i), { target: { value: "Cardiac arrest" } });
+  fireEvent.click(screen.getByRole("button", { name: /Confirm & Authorize Access/i }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(/User rejected transaction/i);
+  expect(api.triggerEmergency).not.toHaveBeenCalled();
+  expect(api.getEmergencySummary).not.toHaveBeenCalled();
+});
+
+test("EmergencyAccess passes active SOS grantId directly to GET /summary bypassing POST /trigger", async () => {
+  const onConsumeSos = jest.fn();
+  render(
+    <EmergencyAccess
+      user={{ role: "patient", patientId: "pat-sos-1" }}
+      wallet={null}
+      emergencyTriggered={true}
+      sosDispatchedFor="pat-sos-1"
+      sosGrant={{
+        patientId: "pat-sos-1",
+        grantId: "emg-sos-42",
+        expiresAtMs: Date.now() + 2 * 60 * 60 * 1000,
+      }}
+      onConsumeSos={onConsumeSos}
+    />
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: /Load Emergency Summary/i }));
+
+  await waitFor(() => {
+    expect(api.getEmergencySummary).toHaveBeenCalledWith("pat-sos-1", { grantId: "emg-sos-42" });
+  });
+  expect(api.triggerEmergency).not.toHaveBeenCalled();
+  expect(onConsumeSos).toHaveBeenCalled();
 });
 
 test("PatientDashboard preserves manually entered fields when extraction returns nulls and does not auto-submit", async () => {

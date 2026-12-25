@@ -1,8 +1,16 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { keccak256, toUtf8Bytes } from "ethers";
 import { api } from "../services/api";
 import VitalsTrends from "./VitalsTrends";
 import EmergencyClinicalBrief from "./EmergencyClinicalBrief";
 import { LAB_METRIC_ORDER, LAB_METRIC_META, formatLabValue, getLabAbnormalities } from "../utils/vitals";
+
+function hashRecoveryToken(rawToken) {
+  const cleaned = String(rawToken || "").trim();
+  if (!cleaned) return "";
+  if (/^0x[a-fA-F0-9]{64}$/.test(cleaned)) return cleaned.toLowerCase();
+  return keccak256(toUtf8Bytes(cleaned)).toLowerCase();
+}
 
 export default function DoctorDashboard({ user, wallet }) {
   const [records, setRecords] = useState([]);
@@ -14,6 +22,10 @@ export default function DoctorDashboard({ user, wallet }) {
   const [schedule, setSchedule] = useState(null);
   const [emergencyBrief, setEmergencyBrief] = useState(null);
   const [emergencyMedications, setEmergencyMedications] = useState([]);
+  const [activeEmergencyGrant, setActiveEmergencyGrant] = useState(null);
+  const [emergencyReason, setEmergencyReason] = useState("");
+  const [emergencyRecoveryToken, setEmergencyRecoveryToken] = useState("");
+  const [showEmergencyAuth, setShowEmergencyAuth] = useState(false);
   const [briefLoading, setBriefLoading] = useState(false);
   const [briefError, setBriefError] = useState("");
   const [showSlotForm, setShowSlotForm] = useState(false);
@@ -38,20 +50,164 @@ export default function DoctorDashboard({ user, wallet }) {
     if (user?.doctorId) loadSchedule();
   }, [user?.doctorId, loadSchedule]);
 
-  async function loadEmergencyBrief(targetId) {
+  function hasActiveGrantFor(targetId) {
+    return Boolean(
+      activeEmergencyGrant &&
+      activeEmergencyGrant.patientId === targetId &&
+      activeEmergencyGrant.expiresAtMs > Date.now()
+    );
+  }
+
+  async function executeDoctorOnChainDualPath(id, cleanReason, cleanToken) {
+    if (contract && wallet?.account) {
+      let preAuthorized = false;
+      try {
+        const [isAuth, adminAddr] = await Promise.all([
+          typeof contract.isEmergencyAuthorized === "function"
+            ? contract.isEmergencyAuthorized(id, wallet.account)
+            : Promise.resolve(false),
+          typeof contract.admin === "function"
+            ? contract.admin().catch(() => "")
+            : Promise.resolve(""),
+        ]);
+        preAuthorized =
+          Boolean(isAuth) ||
+          (Boolean(adminAddr) && adminAddr.toLowerCase() === wallet.account.toLowerCase());
+      } catch (err) {
+        throw new Error(`On-chain authorization check failed: ${err.message}`);
+      }
+
+      if (preAuthorized) {
+        const tx = await contract.emergencyAccess(id, cleanReason);
+        const receipt = await tx.wait();
+        return {
+          onChainTxHash: receipt?.hash || receipt?.transactionHash || tx?.hash || null,
+          hashedToken: undefined,
+        };
+      }
+
+      if (!cleanToken) {
+        throw new Error(
+          "Access denied (403): Connected wallet is not pre-authorized for this patient. Enter a Break-Glass Recovery Token."
+        );
+      }
+      const tokenHash = hashRecoveryToken(cleanToken);
+      const tx = await contract.breakGlassAccess(id, tokenHash, cleanReason);
+      const receipt = await tx.wait();
+      return {
+        onChainTxHash: receipt?.hash || receipt?.transactionHash || tx?.hash || null,
+        hashedToken: tokenHash,
+      };
+    }
+
+    if (!cleanToken) {
+      throw new Error(
+        "Access denied (403): Connect a pre-authorized wallet (Path A) or provide a Break-Glass Recovery Token (Path B) to authorize Emergency Brief access."
+      );
+    }
+    return {
+      onChainTxHash: null,
+      hashedToken: hashRecoveryToken(cleanToken),
+    };
+  }
+
+  async function loadEmergencyBrief(targetId, { forceAuthCheck = false } = {}) {
     const id = (targetId || patientId || "").trim();
     if (!id) return;
+
+    // If an active, already-audited 2-hour emergency grant exists for this doctor + patient pair,
+    // refresh the summary directly without writing a duplicate audit entry.
+    if (hasActiveGrantFor(id) && !forceAuthCheck) {
+      setBriefLoading(true);
+      setBriefError("");
+      try {
+        const res = await api.getEmergencySummary(id, {
+          grantId: activeEmergencyGrant.id,
+          ...(wallet?.account ? { walletAddress: wallet.account } : {}),
+        });
+        if (res?.success) {
+          setEmergencyBrief(res.summary?.emergencyBrief || res.emergencyBrief || null);
+          setEmergencyMedications(res.summary?.activeMedications || []);
+        }
+      } catch (err) {
+        if (err?.status === 404 && err?.payload?.emergencyBrief) {
+          setEmergencyBrief(err.payload.emergencyBrief);
+          setEmergencyMedications(err.payload.activeMedications || []);
+          setBriefError("No stored medical records found; displaying available clinical brief.");
+        } else {
+          if (err?.status === 401 || err?.status === 403) {
+            setActiveEmergencyGrant(null);
+            setShowEmergencyAuth(true);
+          }
+          setEmergencyBrief(null);
+          setBriefError(err.message || "Could not load emergency clinical brief");
+        }
+      } finally {
+        setBriefLoading(false);
+      }
+      return;
+    }
+
+    // No active emergency grant for this doctor + patient pair:
+    // Require audited Break-Glass grant registration before calling GET /summary.
+    const cleanReason = emergencyReason.trim();
+    const cleanToken = emergencyRecoveryToken.trim();
+
+    if (!showEmergencyAuth && !cleanReason) {
+      setShowEmergencyAuth(true);
+      setBriefError("Emergency justification and Dual-Path authorization are required before viewing an audited Emergency Brief.");
+      return;
+    }
+    if (!cleanReason) {
+      setShowEmergencyAuth(true);
+      setBriefError("Enter an emergency clinical reason to log in the mandatory audit trail.");
+      return;
+    }
+
     setBriefLoading(true);
     setBriefError("");
     try {
-      const res = await api.getEmergencySummary(id);
-      if (res?.success) {
-        setEmergencyBrief(res.summary?.emergencyBrief || res.emergencyBrief || null);
-        setEmergencyMedications(res.summary?.activeMedications || []);
+      const dualPath = await executeDoctorOnChainDualPath(id, cleanReason, cleanToken);
+
+      const triggerRes = await api.triggerEmergency({
+        patientId: id,
+        reason: cleanReason,
+        location: "Doctor Dashboard Emergency Brief",
+        ...(wallet?.account ? { walletAddress: wallet.account } : {}),
+        ...(cleanToken ? { recoveryToken: cleanToken } : {}),
+        ...(dualPath.hashedToken ? { hashedToken: dualPath.hashedToken } : {}),
+        ...(dualPath.onChainTxHash ? { onChainTxHash: dualPath.onChainTxHash } : {}),
+      });
+
+      const grantId = triggerRes?.grantId || triggerRes?.grant?.id || null;
+      const expiresAtMs =
+        triggerRes?.grant?.expiresAtMs ||
+        (triggerRes?.expiresAt ? new Date(triggerRes.expiresAt).getTime() : Date.now() + 2 * 60 * 60 * 1000);
+
+      setActiveEmergencyGrant({ id: grantId, patientId: id, expiresAtMs });
+      setShowEmergencyAuth(false);
+
+      try {
+        const res = await api.getEmergencySummary(id, {
+          ...(grantId ? { grantId } : {}),
+          ...(wallet?.account ? { walletAddress: wallet.account } : {}),
+        });
+        if (res?.success) {
+          setEmergencyBrief(res.summary?.emergencyBrief || res.emergencyBrief || triggerRes?.emergencyBrief || null);
+          setEmergencyMedications(res.summary?.activeMedications || []);
+        }
+      } catch (summaryErr) {
+        if (summaryErr?.status === 404 && (summaryErr?.payload?.emergencyBrief || triggerRes?.emergencyBrief)) {
+          setEmergencyBrief(summaryErr.payload?.emergencyBrief || triggerRes.emergencyBrief);
+          setEmergencyMedications(summaryErr.payload?.activeMedications || []);
+          setBriefError("No stored medical records found; displaying available clinical brief.");
+        } else {
+          throw summaryErr;
+        }
       }
     } catch (err) {
       setEmergencyBrief(null);
-      setBriefError(err.message || "Could not load emergency clinical brief");
+      setBriefError(err.message || "Emergency Brief authorization denied");
     } finally {
       setBriefLoading(false);
     }
@@ -87,7 +243,9 @@ export default function DoctorDashboard({ user, wallet }) {
       setLastCheckTime(new Date());
       if (has) {
         loadRecords();
-        loadEmergencyBrief(patientId.trim());
+        if (hasActiveGrantFor(patientId.trim())) {
+          loadEmergencyBrief(patientId.trim());
+        }
       }
     } catch (err) {
       console.error(err);
@@ -126,6 +284,8 @@ export default function DoctorDashboard({ user, wallet }) {
     setSlotError("");
     setShowSlotForm((open) => !open);
   }
+
+  const activeGrantForInput = hasActiveGrantFor(patientId.trim());
 
   return (
     <div className="dashboard doctor-dashboard">
@@ -216,13 +376,53 @@ export default function DoctorDashboard({ user, wallet }) {
                 className="btn-secondary"
                 disabled={!patientId || briefLoading}
               >
-                {briefLoading ? "Loading Brief..." : "Emergency Brief"}
+                {briefLoading
+                  ? "Loading Brief..."
+                  : activeGrantForInput
+                    ? "Refresh Emergency Brief"
+                    : "Emergency Brief"}
               </button>
             </div>
           </div>
 
+          {showEmergencyAuth && !activeGrantForInput && (
+            <div className="break-glass-info" style={{ marginTop: "0.75rem" }}>
+              <strong>Audited Emergency Brief Authorization Required:</strong> Register a 2-hour emergency
+              grant (Path A: connected pre-authorized wallet, or Path B: break-glass recovery token) before
+              viewing clinical data.
+              <div className="form-group" style={{ marginTop: "0.5rem" }}>
+                <label htmlFor="doctor-emergency-reason">Emergency Clinical Reason</label>
+                <input
+                  id="doctor-emergency-reason"
+                  value={emergencyReason}
+                  onChange={(e) => setEmergencyReason(e.target.value)}
+                  placeholder="e.g., Acute ER triage / unresponsive patient"
+                />
+              </div>
+              <div className="form-group">
+                <label htmlFor="doctor-recovery-token">Break-Glass Recovery Token (optional if wallet pre-authorized)</label>
+                <input
+                  id="doctor-recovery-token"
+                  type="password"
+                  value={emergencyRecoveryToken}
+                  onChange={(e) => setEmergencyRecoveryToken(e.target.value)}
+                  placeholder="Enter patient break-glass recovery token"
+                  autoComplete="off"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => loadEmergencyBrief(patientId)}
+                className="btn-emergency"
+                disabled={briefLoading || !patientId || !emergencyReason.trim()}
+              >
+                {briefLoading ? "Authorizing..." : "Authorize & Load Emergency Brief"}
+              </button>
+            </div>
+          )}
+
           {briefError && (
-            <div className="inline-error-banner" role="status">
+            <div className="inline-error-banner" role="alert">
               {briefError}
             </div>
           )}

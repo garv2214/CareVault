@@ -120,12 +120,21 @@ describe("Clinical upgrade: SpO2, lab metrics and document category", () => {
   });
 
   test("GET /api/health/emergency/:patientId and POST /trigger attach emergencyBrief via fallback when AI is offline", async () => {
+    const doctorWallet = "0x8888888888888888888888888888888888888888";
     const doctorToken = createToken({
       id: "usr-doc-emerg",
       role: "doctor",
       doctorId: "doc-001",
       name: "Dr. ER",
+      walletAddress: doctorWallet,
     });
+
+    // Authorize ER doctor wallet on Path A
+    await request(app)
+      .post("/api/health/emergency/authorize-responder")
+      .set("Authorization", `Bearer ${patientToken}`)
+      .send({ patientId, responderAddress: doctorWallet })
+      .expect(201);
 
     // Seed two chronological records + an active medication
     await request(app)
@@ -222,6 +231,13 @@ describe("Clinical upgrade: SpO2, lab metrics and document category", () => {
     });
 
     try {
+      // Activate patient SOS emergency grant before fetching summary
+      await request(app)
+        .post("/api/health/emergency/trigger")
+        .set("Authorization", `Bearer ${patientToken}`)
+        .send({ patientId, reason: "Low SpO2 alert" })
+        .expect(200);
+
       const res = await request(app)
         .get(`/api/health/emergency/${patientId}`)
         .set("Authorization", `Bearer ${patientToken}`);

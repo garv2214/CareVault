@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.17;
 
-/// @title HealthRecord - Decentralized health-record registry with access control & emergency access
-/// @notice Stores cryptographic hashes of encrypted off-chain records (IPFS) and manages permissions
+/// @title HealthRecord - Decentralized health-record registry with access control & emergency break-glass
+/// @notice Stores cryptographic hashes of encrypted off-chain records (IPFS) and enforces time-bound emergency grants
 contract HealthRecord {
     address public admin;
+    uint256 public constant EMERGENCY_WINDOW = 2 hours;
 
     struct Record {
         uint256 id;
@@ -18,6 +19,15 @@ contract HealthRecord {
     struct AccessGrant {
         address grantee;
         uint256 expiresAt;    // 0 = permanent
+        bool active;
+    }
+
+    struct EmergencyGrant {
+        address accessor;
+        string reason;
+        string authPath;      // "PRE_AUTHORIZED" | "BREAK_GLASS" | "PATIENT_SOS"
+        uint256 grantedAt;
+        uint256 expiresAt;
         bool active;
     }
 
@@ -37,6 +47,7 @@ contract HealthRecord {
     mapping(string => uint256[]) private patientRecords;
     mapping(string => mapping(address => AccessGrant)) private accessPermissions;
     mapping(string => mapping(address => bool)) private emergencyAuthorized;
+    mapping(string => mapping(address => EmergencyGrant)) private emergencyGrants;
     mapping(string => string) private emergencyTokens; // patientId => hashed token
     mapping(address => string) private walletToPatient;
 
@@ -46,9 +57,21 @@ contract HealthRecord {
     event AccessRevoked(string indexed patientId, address indexed grantee);
     event EmergencyAuthorized(string indexed patientId, address indexed responder);
     event EmergencyDeauthorized(string indexed patientId, address indexed responder);
-    event EmergencyAccessed(string indexed patientId, address indexed accessor, string reason, uint256 timestamp);
+    event EmergencyAccessed(
+        string indexed patientId,
+        address indexed accessor,
+        string reason,
+        uint256 timestamp,
+        uint256 expiresAt
+    );
     event EmergencyTokenSet(string indexed patientId);
-    event BreakGlassAccess(string indexed patientId, address indexed accessor, string reason, uint256 timestamp);
+    event BreakGlassAccess(
+        string indexed patientId,
+        address indexed accessor,
+        string reason,
+        uint256 timestamp,
+        uint256 expiresAt
+    );
 
     modifier onlyAdmin() {
         require(msg.sender == admin, "Only admin");
@@ -142,40 +165,87 @@ contract HealthRecord {
 
     function deauthorizeEmergency(string calldata _patientId, address _responder) external onlyPatientOrAdmin(_patientId) {
         emergencyAuthorized[_patientId][_responder] = false;
+        emergencyGrants[_patientId][_responder].active = false;
         _log(_patientId, "EMERGENCY_DEAUTH", _toHex(_responder));
         emit EmergencyDeauthorized(_patientId, _responder);
     }
 
     /// @notice Set emergency break-glass token (hashed off-chain token stored on-chain)
     function setEmergencyToken(string calldata _patientId, string calldata _hashedToken) external onlyPatientOrAdmin(_patientId) {
+        require(bytes(_hashedToken).length > 0, "Invalid hashed token");
         emergencyTokens[_patientId] = _hashedToken;
         _log(_patientId, "EMERGENCY_TOKEN_SET", "");
         emit EmergencyTokenSet(_patientId);
     }
 
-    /// @notice Standard emergency access for pre-authorized responders
+    /// @notice Path A: Standard emergency access for pre-authorized responders or admin (2-hour window)
     function emergencyAccess(string calldata _patientId, string calldata _reason) external {
         require(
             emergencyAuthorized[_patientId][msg.sender] || msg.sender == admin,
             "Not emergency-authorized"
         );
+        require(bytes(_reason).length > 0, "Reason required");
+
+        uint256 expiresAt = block.timestamp + EMERGENCY_WINDOW;
+        emergencyGrants[_patientId][msg.sender] = EmergencyGrant({
+            accessor: msg.sender,
+            reason: _reason,
+            authPath: "PRE_AUTHORIZED",
+            grantedAt: block.timestamp,
+            expiresAt: expiresAt,
+            active: true
+        });
+
         _log(_patientId, "EMERGENCY_ACCESS", _reason);
-        emit EmergencyAccessed(_patientId, msg.sender, _reason, block.timestamp);
+        emit EmergencyAccessed(_patientId, msg.sender, _reason, block.timestamp, expiresAt);
     }
 
-    /// @notice Break-glass access with digital token validation (for incapacitated patients)
+    /// @notice Path B: Break-glass access with hash-committed recovery token (2-hour window)
     function breakGlassAccess(
         string calldata _patientId,
         string calldata _hashedToken,
         string calldata _reason
     ) external {
+        require(bytes(emergencyTokens[_patientId]).length > 0, "Emergency token not configured");
         require(
             keccak256(bytes(emergencyTokens[_patientId])) == keccak256(bytes(_hashedToken)),
             "Invalid emergency token"
         );
         require(bytes(_reason).length > 0, "Reason required");
+
+        uint256 expiresAt = block.timestamp + EMERGENCY_WINDOW;
+        emergencyGrants[_patientId][msg.sender] = EmergencyGrant({
+            accessor: msg.sender,
+            reason: _reason,
+            authPath: "BREAK_GLASS",
+            grantedAt: block.timestamp,
+            expiresAt: expiresAt,
+            active: true
+        });
+
         _log(_patientId, "BREAK_GLASS", _reason);
-        emit BreakGlassAccess(_patientId, msg.sender, _reason, block.timestamp);
+        emit BreakGlassAccess(_patientId, msg.sender, _reason, block.timestamp, expiresAt);
+    }
+
+    /// @notice Patient-initiated SOS emergency activation (2-hour window)
+    function patientEmergencySOS(
+        string calldata _patientId,
+        string calldata _reason
+    ) external onlyPatientOrAdmin(_patientId) {
+        require(bytes(_reason).length > 0, "Reason required");
+
+        uint256 expiresAt = block.timestamp + EMERGENCY_WINDOW;
+        emergencyGrants[_patientId][msg.sender] = EmergencyGrant({
+            accessor: msg.sender,
+            reason: _reason,
+            authPath: "PATIENT_SOS",
+            grantedAt: block.timestamp,
+            expiresAt: expiresAt,
+            active: true
+        });
+
+        _log(_patientId, "PATIENT_SOS", _reason);
+        emit EmergencyAccessed(_patientId, msg.sender, _reason, block.timestamp, expiresAt);
     }
 
     function hasAccess(string calldata _patientId, address _addr) external view returns (bool) {
@@ -187,6 +257,28 @@ contract HealthRecord {
 
     function isEmergencyAuthorized(string calldata _patientId, address _addr) external view returns (bool) {
         return emergencyAuthorized[_patientId][_addr];
+    }
+
+    function hasActiveEmergencyGrant(string calldata _patientId, address _accessor) external view returns (bool) {
+        EmergencyGrant memory grant = emergencyGrants[_patientId][_accessor];
+        if (!grant.active) return false;
+        return block.timestamp <= grant.expiresAt;
+    }
+
+    function getEmergencyGrant(string calldata _patientId, address _accessor) external view returns (
+        bool active,
+        uint256 grantedAt,
+        uint256 expiresAt,
+        string memory authPath,
+        string memory reason
+    ) {
+        EmergencyGrant memory grant = emergencyGrants[_patientId][_accessor];
+        bool currentlyActive = grant.active && block.timestamp <= grant.expiresAt;
+        return (currentlyActive, grant.grantedAt, grant.expiresAt, grant.authPath, grant.reason);
+    }
+
+    function hasEmergencyToken(string calldata _patientId) external view returns (bool) {
+        return bytes(emergencyTokens[_patientId]).length > 0;
     }
 
     function getRecordCount() external view returns (uint256) {

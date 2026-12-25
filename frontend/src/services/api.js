@@ -24,13 +24,20 @@ async function handleResponse(response) {
   if (!response.ok) {
     const errorText = await response.text();
     let errorMessage = `HTTP ${response.status}`;
+    let errorJson = null;
     try {
-      const errorJson = JSON.parse(errorText);
+      errorJson = JSON.parse(errorText);
       errorMessage = errorJson.message || errorMessage;
     } catch {
       errorMessage = errorText || errorMessage;
     }
-    throw new Error(errorMessage);
+    const err = new Error(errorMessage);
+    err.status = response.status;
+    if (errorJson && typeof errorJson === "object") {
+      err.code = errorJson.code;
+      err.payload = errorJson;
+    }
+    throw err;
   }
   return response.json();
 }
@@ -69,7 +76,19 @@ export const api = {
     });
     return handleResponse(response);
   },
-  getEmergencySummary: (patientId) => request(`/health/emergency/${patientId}`),
+  getEmergencySummary: (patientId, options = {}) => {
+    const params = new URLSearchParams();
+    if (options && typeof options === "object") {
+      if (options.grantId) params.set("grantId", options.grantId);
+      if (options.reason) params.set("reason", options.reason);
+    }
+    const qs = params.toString();
+    const headers = {};
+    if (options?.walletAddress) {
+      headers["X-Wallet-Address"] = options.walletAddress;
+    }
+    return request(`/health/emergency/${patientId}${qs ? `?${qs}` : ""}`, { headers });
+  },
   triggerEmergency: async (data) => {
     const startedAt = Date.now();
     const payload = { ...data, client_timestamp: new Date(startedAt).toISOString() };
@@ -80,6 +99,10 @@ export const api = {
     // Client-measured round-trip latency for emergency-access experiments (E1)
     return { ...response, client_latency_ms: Date.now() - startedAt };
   },
+  authorizeEmergencyResponder: (data) =>
+    request("/health/emergency/authorize-responder", { method: "POST", body: JSON.stringify(data) }),
+  setEmergencyToken: (data) =>
+    request("/health/emergency/token", { method: "POST", body: JSON.stringify(data) }),
   addEmergencyContact: (data) => request("/health/emergency-contacts", { method: "POST", body: JSON.stringify(data) }),
   getEmergencyContacts: (patientId) => request(`/health/emergency-contacts/${patientId}`),
   grantAccess: (data) => request("/health/grant-access", { method: "POST", body: JSON.stringify(data) }),

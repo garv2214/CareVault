@@ -110,6 +110,9 @@ const DEFAULT_DATA = {
   auditLog: [],
   accessGrants: [],       // local mirror of on-chain grants (for UI listing)
   emergencyRequests: [],  // break-glass requests awaiting / completed MFA
+  emergencySessions: [],  // active/expired 2-hour break-glass emergency grants (synced mirror)
+  emergencyResponders: [], // synced mirror of on-chain authorizeEmergency(patientId, wallet)
+  emergencyTokens: {},    // synced mirror of on-chain setEmergencyToken(patientId, hashedToken)
   doseLogs: [],           // medication adherence log
   vitalsReadings: [],     // IoT / wearable telemetry
   otpStore: {},
